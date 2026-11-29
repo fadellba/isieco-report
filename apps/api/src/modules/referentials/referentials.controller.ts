@@ -70,6 +70,13 @@ export class ReferentialsController {
     return this.referentials.updateWasteType(id, dto, user.id);
   }
 
+  @Get('agents')
+  @ApiOperation({ summary: 'Liste les comptes actifs disposant du rôle AGENT_TERRAIN' })
+  @ApiOkResponse({ description: 'Comptes pouvant être rattachés à une équipe.' })
+  listAssignableAgents() {
+    return this.referentials.listAssignableAgents();
+  }
+
   @Get('teams')
   @ApiOperation({ summary: 'Liste les équipes, leurs membres et leurs compétences actives' })
   @ApiOkResponse()
