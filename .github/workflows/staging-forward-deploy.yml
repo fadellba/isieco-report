@@ -44,6 +44,7 @@ jobs:
       SUPABASE_URL: https://mlhbdautaxufubaybzyt.supabase.co
       STAGING_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
       STAGING_E2E_PASSWORD_SEED: ${{ secrets.STAGING_E2E_PASSWORD_SEED }}
+      STAGING_COMMON_PASSWORD: ${{ secrets.STAGING_COMMON_PASSWORD }}
       STAGING_SUPABASE_CA_CERT: ${{ secrets.STAGING_SUPABASE_CA_CERT }}
       STAGING_API_BASE_URL: https://isieco-api-staging.onrender.com/api/v1
       SUPABASE_SECRET_KEY: ${{ secrets.STAGING_SUPABASE_SECRET_KEY }}
