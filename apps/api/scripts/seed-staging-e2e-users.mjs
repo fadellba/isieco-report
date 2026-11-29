@@ -1,4 +1,5 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { stagingE2EPassword } from './staging-e2e-auth.mjs';
 import { createClient } from '@supabase/supabase-js';
 import pg from 'pg';
 
@@ -102,17 +103,6 @@ function assertStagingTargets() {
     }
     throw error;
   }
-}
-
-function accountKey(account) {
-  return account.passwordKey ?? account.slug;
-}
-
-function passwordForAccount(account, seed, commonPassword) {
-  if (commonPassword) return commonPassword;
-  return createHmac('sha256', seed)
-    .update(`isieco-staging-e2e:${accountKey(account)}`)
-    .digest('base64url') + 'A1!';
 }
 
 async function listAuthUsers(admin) {
@@ -235,7 +225,7 @@ async function main() {
       const user = await ensureAuthUser(
         admin,
         account,
-        passwordForAccount(account, passwordSeed, commonPassword),
+        stagingE2EPassword(account, { seed: passwordSeed, commonPassword }),
         usersByEmail,
       );
       provisioned.push({ account, authUserId: user.id });
