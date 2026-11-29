@@ -1,11 +1,15 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import type { User } from '@supabase/supabase-js';
 import type { FunctionalRole } from '@isieco/shared';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import { SupabaseAuthService } from '../../auth/supabase-auth.service.js';
 import { recordBusinessEvent } from '../../infrastructure/audit/business-audit.js';
 import type { AssignRoleDto } from './dto/assign-role.dto.js';
 import type { UpdateMyProfileDto } from './dto/update-my-profile.dto.js';
+import type { CreateAccountDto } from './dto/create-account.dto.js';
+import type { UpdateAccountDto } from './dto/update-account.dto.js';
+import type { SetAccountStatusDto } from './dto/set-account-status.dto.js';
 
 const activeRoleFilter = (now: Date) => ({
   dateDebut: { lte: now },
@@ -14,7 +18,10 @@ const activeRoleFilter = (now: Date) => ({
 
 @Injectable()
 export class AccountsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly supabaseAuth?: SupabaseAuthService,
+  ) {}
 
   async getOrCreateMyProfile(authUser: User) {
     const email = authUser.email?.trim().toLowerCase();
@@ -137,6 +144,183 @@ export class AccountsService {
       });
     }
     return this.findProfile(authUser.id);
+  }
+
+  async createAccount(actorAuthUserId: string, dto: CreateAccountDto) {
+    const actorId = await this.requireActiveAdministrator(actorAuthUserId);
+    const email = dto.email.trim().toLowerCase();
+    const existing = await this.prisma.utilisateur.findUnique({
+      where: { email },
+      select: { idUtilisateur: true },
+    });
+    if (existing) throw new ConflictException('Un compte utilise déjà cette adresse e-mail.');
+
+    const role = await this.prisma.role.findUnique({ where: { codeRole: dto.codeRole } });
+    if (!role) throw new NotFoundException('Rôle introuvable.');
+
+    const authUser = await this.requireSupabaseAuth().inviteManagedUser({
+      email,
+      userMetadata: {
+        nom: dto.nom.trim(),
+        ...(dto.prenom?.trim() ? { prenom: dto.prenom.trim() } : {}),
+      },
+    });
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const created = await tx.utilisateur.create({
+          data: {
+            authUserId: authUser.id,
+            email,
+            nom: dto.nom.trim(),
+            prenom: dto.prenom?.trim() || null,
+            telephone: dto.telephone?.trim() || null,
+            roles: {
+              create: {
+                role: { connect: { idRole: role.idRole } },
+                attribuant: { connect: { idUtilisateur: actorId } },
+                motif: 'Compte créé par un administrateur.',
+              },
+            },
+          },
+          select: { idUtilisateur: true },
+        });
+        await recordBusinessEvent(tx, {
+          actorId,
+          actionCode: 'COMPTE_CREE',
+          entityType: 'UTILISATEUR',
+          entityId: created.idUtilisateur,
+        });
+        await recordBusinessEvent(tx, {
+          actorId,
+          actionCode: 'ROLE_ATTRIBUE',
+          entityType: 'UTILISATEUR',
+          entityId: created.idUtilisateur,
+          metadata: { result: dto.codeRole },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      await this.requireSupabaseAuth().deleteManagedUser(authUser.id).catch(() => undefined);
+      if (isPrismaCode(error, 'P2002')) {
+        throw new ConflictException('Un compte utilise déjà cette adresse e-mail.');
+      }
+      if (isPrismaCode(error, 'P2034')) {
+        throw new ConflictException('Une création de compte concurrente a été détectée.');
+      }
+      throw error;
+    }
+
+    return this.findProfileByIdFromPrisma(authUser.id);
+  }
+
+  async updateManagedAccount(
+    utilisateurId: string,
+    actorAuthUserId: string,
+    dto: UpdateAccountDto,
+  ) {
+    const actorId = await this.requireActiveAdministrator(actorAuthUserId);
+    const current = await this.prisma.utilisateur.findUnique({
+      where: { idUtilisateur: utilisateurId },
+      select: { idUtilisateur: true, etatCompte: true, nom: true, prenom: true, telephone: true },
+    });
+    if (!current) throw new NotFoundException('Compte cible introuvable.');
+
+    const data = {
+      ...(dto.nom !== undefined && dto.nom.trim() !== current.nom ? { nom: dto.nom.trim() } : {}),
+      ...(dto.prenom !== undefined && (dto.prenom.trim() || null) !== current.prenom
+        ? { prenom: dto.prenom.trim() || null }
+        : {}),
+      ...(dto.telephone !== undefined && (dto.telephone.trim() || null) !== current.telephone
+        ? { telephone: dto.telephone.trim() || null }
+        : {}),
+    };
+    if (Object.keys(data).length > 0) {
+      await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.utilisateur.updateMany({
+          where: { idUtilisateur: utilisateurId },
+          data,
+        });
+        if (updated.count !== 1) throw new ConflictException('Le compte a été modifié simultanément.');
+        await recordBusinessEvent(tx, {
+          actorId,
+          actionCode: 'COMPTE_PROFIL_MODIFIE',
+          entityType: 'UTILISATEUR',
+          entityId: utilisateurId,
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }
+    return this.findProfileById(utilisateurId);
+  }
+
+  async setAccountStatus(
+    utilisateurId: string,
+    actorAuthUserId: string,
+    dto: SetAccountStatusDto,
+  ) {
+    const actorId = await this.requireActiveAdministrator(actorAuthUserId);
+    const target = await this.prisma.utilisateur.findUnique({
+      where: { idUtilisateur: utilisateurId },
+      include: {
+        roles: {
+          where: activeRoleFilter(new Date()),
+          include: { role: true },
+        },
+      },
+    });
+    if (!target) throw new NotFoundException('Compte cible introuvable.');
+    if (target.etatCompte === dto.etatCompte) return this.findProfileById(utilisateurId);
+
+    const suspending = dto.etatCompte === 'SUSPENDU';
+    if (suspending && target.authUserId === actorAuthUserId) {
+      throw new ConflictException('Vous ne pouvez pas suspendre votre propre compte administrateur.');
+    }
+    if (suspending && target.roles.some(({ role }) => role.codeRole === 'ADMINISTRATEUR_COMPTES')) {
+      const activeAdministrators = await this.prisma.utilisateurRole.count({
+        where: {
+          role: { codeRole: 'ADMINISTRATEUR_COMPTES' },
+          utilisateur: { etatCompte: 'ACTIF' },
+          ...activeRoleFilter(new Date()),
+        },
+      });
+      if (activeAdministrators <= 1) {
+        throw new ConflictException('La suspension du dernier administrateur actif est interdite.');
+      }
+    }
+
+    const auth = this.requireSupabaseAuth();
+    await auth.setManagedUserBanned(target.authUserId, suspending);
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const changed = await tx.utilisateur.updateMany({
+          where: { idUtilisateur: utilisateurId, etatCompte: target.etatCompte },
+          data: { etatCompte: dto.etatCompte },
+        });
+        if (changed.count !== 1) {
+          throw new ConflictException('Le statut du compte a été modifié simultanément.');
+        }
+        await recordBusinessEvent(tx, {
+          actorId,
+          actionCode: suspending ? 'COMPTE_SUSPENDU' : 'COMPTE_REACTIVE',
+          entityType: 'UTILISATEUR',
+          entityId: utilisateurId,
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      await auth.setManagedUserBanned(target.authUserId, !suspending).catch(() => undefined);
+      if (error instanceof ConflictException) throw error;
+      if (isPrismaCode(error, 'P2034')) {
+        throw new ConflictException('Le statut du compte a été modifié simultanément.');
+      }
+      throw error;
+    }
+    return this.findProfileById(utilisateurId);
+  }
+
+  private requireSupabaseAuth(): SupabaseAuthService {
+    if (!this.supabaseAuth) {
+      throw new ServiceUnavailableException('Le service administratif Supabase Auth n’est pas configuré.');
+    }
+    return this.supabaseAuth;
   }
 
   async listAccounts(page: number, pageSize: number) {
@@ -322,6 +506,21 @@ export class AccountsService {
     if (row.etatCompte !== 'ACTIF') {
       throw new ForbiddenException('Ce compte est désactivé.');
     }
+    return this.toProfileResponse(row);
+  }
+
+  private async findProfileByIdFromPrisma(authUserId: string) {
+    const row = await this.prisma.utilisateur.findUnique({
+      where: { authUserId },
+      include: {
+        roles: {
+          where: activeRoleFilter(new Date()),
+          include: { role: true },
+          orderBy: { dateDebut: 'asc' },
+        },
+      },
+    });
+    if (!row) throw new NotFoundException('Profil métier introuvable après création.');
     return this.toProfileResponse(row);
   }
 
