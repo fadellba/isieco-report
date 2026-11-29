@@ -89,6 +89,29 @@ export class ReferentialsService {
     });
   }
 
+  async listAssignableAgents() {
+    const now = new Date();
+    return this.prisma.utilisateur.findMany({
+      where: {
+        etatCompte: 'ACTIF',
+        roles: {
+          some: {
+            dateDebut: { lte: now },
+            OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+            role: { codeRole: 'AGENT_TERRAIN' },
+          },
+        },
+      },
+      orderBy: [{ nom: 'asc' }, { prenom: 'asc' }, { email: 'asc' }],
+      select: {
+        idUtilisateur: true,
+        nom: true,
+        prenom: true,
+        email: true,
+      },
+    });
+  }
+
   async listTeams() {
     const now = new Date();
     const teams = await this.prisma.equipe.findMany({
@@ -169,13 +192,27 @@ export class ReferentialsService {
           tx.equipe.findUnique({ where: { idEquipe: teamId }, select: { idEquipe: true } }),
           tx.utilisateur.findUnique({
             where: { idUtilisateur: dto.idUtilisateur },
-            select: { idUtilisateur: true, etatCompte: true },
+            select: {
+              idUtilisateur: true,
+              etatCompte: true,
+              roles: {
+                where: {
+                  dateDebut: { lte: new Date() },
+                  OR: [{ dateFin: null }, { dateFin: { gt: new Date() } }],
+                  role: { codeRole: 'AGENT_TERRAIN' },
+                },
+                select: { idRole: true },
+              },
+            },
           }),
         ]);
         if (!team) throw new NotFoundException('Équipe introuvable.');
         if (!member) throw new NotFoundException('Utilisateur introuvable.');
         if (member.etatCompte !== 'ACTIF') {
           throw new ConflictException('Un compte inactif ne peut pas rejoindre une équipe.');
+        }
+        if (!member.roles.length) {
+          throw new ConflictException('Seul un compte disposant du rôle AGENT_TERRAIN peut rejoindre une équipe.');
         }
 
         const existing = await tx.appartenanceEquipe.findFirst({
