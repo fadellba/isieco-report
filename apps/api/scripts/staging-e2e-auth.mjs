@@ -1,9 +1,23 @@
 import { createHmac } from 'node:crypto';
 
+const CANONICAL_E2E_PASSWORD_KEYS = Object.freeze({
+  'e2e.citoyen@staging.isieco.test': 'citoyen',
+  'e2e.citoyen-secondaire@staging.isieco.test': 'CITOYEN_SECONDARY',
+  'e2e.agent-qualification@staging.isieco.test': 'agent-qualification',
+  'e2e.responsable-traitement@staging.isieco.test': 'responsable-traitement',
+  'e2e.responsable-affectation@staging.isieco.test': 'responsable-affectation',
+  'e2e.agent-terrain@staging.isieco.test': 'agent-terrain',
+  'e2e.verificateur-cloture@staging.isieco.test': 'verificateur-cloture',
+  'e2e.gestionnaire-referentiel@staging.isieco.test': 'gestionnaire-referentiel',
+  'e2e.administrateur-comptes@staging.isieco.test': 'administrateur-comptes',
+  'e2e.superadmin@staging.isieco.test': 'superadmin',
+});
+
 export function stagingE2EAccountKey(account) {
-  const key = account.passwordKey ?? account.slug ?? account.role;
+  const email = typeof account.email === 'string' ? account.email.trim().toLowerCase() : '';
+  const key = account.passwordKey ?? CANONICAL_E2E_PASSWORD_KEYS[email] ?? account.slug ?? account.role;
   if (typeof key !== 'string' || key.trim().length === 0) {
-    throw new Error('A staging E2E account must define passwordKey, slug, or role.');
+    throw new Error('A staging E2E account must define a canonical passwordKey, slug, or role.');
   }
   return key;
 }
