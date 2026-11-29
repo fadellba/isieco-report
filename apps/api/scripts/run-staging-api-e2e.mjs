@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { stagingE2EPassword, stagingE2ETokenKey } from './staging-e2e-auth.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { NestFactory } from '@nestjs/core';
 import { PrismaService } from '../dist/database/prisma.service.js';
@@ -11,6 +12,7 @@ const PROJECT_REF = 'mlhbdautaxufubaybzyt';
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://' + PROJECT_REF + '.supabase.co';
 const API_BASE_URL = process.env.STAGING_API_BASE_URL || 'https://isieco-api-staging.onrender.com/api/v1';
 const PASSWORD_SEED = process.env.STAGING_E2E_PASSWORD_SEED || '';
+const COMMON_PASSWORD = process.env.STAGING_COMMON_PASSWORD?.trim() || null;
 const PUBLIC_KEY = process.env.STAGING_SUPABASE_ANON_KEY || '';
 const SECRET_KEY = process.env.SUPABASE_SECRET_KEY || '';
 const STORAGE_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || '';
@@ -23,15 +25,15 @@ const RUN_ID = process.env.GITHUB_RUN_ID || ('manual-' + Date.now());
 const RUN_ATTEMPT = process.env.GITHUB_RUN_ATTEMPT || '1';
 
 const accounts = [
-  { email: 'e2e.citoyen@staging.isieco.test', role: 'CITOYEN' },
-  { email: 'e2e.citoyen-secondaire@staging.isieco.test', role: 'CITOYEN', passwordKey: 'CITOYEN_SECONDARY' },
-  { email: 'e2e.agent-qualification@staging.isieco.test', role: 'AGENT_QUALIFICATION' },
-  { email: 'e2e.responsable-traitement@staging.isieco.test', role: 'RESPONSABLE_TRAITEMENT' },
-  { email: 'e2e.responsable-affectation@staging.isieco.test', role: 'RESPONSABLE_AFFECTATION' },
-  { email: 'e2e.agent-terrain@staging.isieco.test', role: 'AGENT_TERRAIN' },
-  { email: 'e2e.verificateur-cloture@staging.isieco.test', role: 'VERIFICATEUR_CLOTURE' },
-  { email: 'e2e.gestionnaire-referentiel@staging.isieco.test', role: 'GESTIONNAIRE_REFERENTIEL' },
-  { email: 'e2e.administrateur-comptes@staging.isieco.test', role: 'ADMINISTRATEUR_COMPTES' },
+  { slug: 'citoyen', email: 'e2e.citoyen@staging.isieco.test', role: 'CITOYEN' },
+  { slug: 'citoyen-secondaire', email: 'e2e.citoyen-secondaire@staging.isieco.test', role: 'CITOYEN', passwordKey: 'CITOYEN_SECONDARY' },
+  { slug: 'agent-qualification', email: 'e2e.agent-qualification@staging.isieco.test', role: 'AGENT_QUALIFICATION' },
+  { slug: 'responsable-traitement', email: 'e2e.responsable-traitement@staging.isieco.test', role: 'RESPONSABLE_TRAITEMENT' },
+  { slug: 'responsable-affectation', email: 'e2e.responsable-affectation@staging.isieco.test', role: 'RESPONSABLE_AFFECTATION' },
+  { slug: 'agent-terrain', email: 'e2e.agent-terrain@staging.isieco.test', role: 'AGENT_TERRAIN' },
+  { slug: 'verificateur-cloture', email: 'e2e.verificateur-cloture@staging.isieco.test', role: 'VERIFICATEUR_CLOTURE' },
+  { slug: 'gestionnaire-referentiel', email: 'e2e.gestionnaire-referentiel@staging.isieco.test', role: 'GESTIONNAIRE_REFERENTIEL' },
+  { slug: 'administrateur-comptes', email: 'e2e.administrateur-comptes@staging.isieco.test', role: 'ADMINISTRATEUR_COMPTES' },
 ];
 
 const protectedReadRoutes = [
@@ -50,16 +52,6 @@ function required(value, name) {
   return value;
 }
 
-function accountKey(account) {
-  return account.passwordKey ?? account.role;
-}
-
-function passwordForAccount(account) {
-  return createHmac('sha256', PASSWORD_SEED)
-    .update('isieco-staging-e2e:' + accountKey(account))
-    .digest('base64url') + 'A1!';
-}
-
 function validateTargets() {
   const supabaseUrl = new URL(required(SUPABASE_URL, 'SUPABASE_URL'));
   assert.equal(supabaseUrl.protocol, 'https:', 'Supabase URL must use HTTPS.');
@@ -71,8 +63,12 @@ function validateTargets() {
   assert.equal(apiUrlParsed.hostname, 'isieco-api-staging.onrender.com', 'Unexpected API target.');
   assert.equal(apiUrlParsed.pathname.replace(/\/+$/u, ''), '/api/v1', 'Unexpected API prefix.');
 
-  assert.ok(Buffer.byteLength(required(PASSWORD_SEED, 'STAGING_E2E_PASSWORD_SEED'), 'utf8') >= 32,
-    'STAGING_E2E_PASSWORD_SEED must contain at least 32 bytes.');
+  if (!COMMON_PASSWORD) {
+    assert.ok(Buffer.byteLength(required(PASSWORD_SEED, 'STAGING_E2E_PASSWORD_SEED'), 'utf8') >= 32,
+      'STAGING_E2E_PASSWORD_SEED must contain at least 32 bytes when STAGING_COMMON_PASSWORD is not set.');
+  } else {
+    assert.ok(COMMON_PASSWORD.length >= 8, 'STAGING_COMMON_PASSWORD must contain at least 8 characters.');
+  }
   required(PUBLIC_KEY, 'STAGING_SUPABASE_ANON_KEY');
   const secretKey = required(SECRET_KEY, 'SUPABASE_SECRET_KEY');
   assert.equal(STORAGE_BUCKET, 'isieco-private-media', 'Unexpected private Storage bucket.');
@@ -192,13 +188,13 @@ async function signInAccounts() {
   for (const account of accounts) {
     const result = await supabase.auth.signInWithPassword({
       email: account.email,
-      password: passwordForAccount(account),
+      password: stagingE2EPassword(account, { seed: PASSWORD_SEED, commonPassword: COMMON_PASSWORD }),
     });
     if (result.error || !result.data.session || !result.data.session.access_token) {
       throw new Error('Supabase sign-in failed for role ' + account.role + ': ' +
         (result.error ? result.error.message : 'No access token returned'));
     }
-    tokens.set(accountKey(account), result.data.session.access_token);
+    tokens.set(stagingE2ETokenKey(account), result.data.session.access_token);
   }
   return tokens;
 }
@@ -210,7 +206,7 @@ async function verifyRoleMatrix(tokens) {
 
     const results = await Promise.all(accounts.map(async (account) => ({
       role: account.role,
-      result: await api(tokens.get(accountKey(account)), route.path),
+      result: await api(tokens.get(stagingE2ETokenKey(account)), route.path),
     })));
 
     for (const item of results) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { stagingE2EPassword } from './staging-e2e-auth.mjs';
 import { createClient } from '@supabase/supabase-js';
 
 const PROJECT_REF = 'mlhbdautaxufubaybzyt';
@@ -20,16 +20,16 @@ const accounts = [
   { email: 'ibrahima.kane@isieco.sn', role: 'GESTIONNAIRE_REFERENTIEL', slug: 'gestionnaire-referentiel' },
   { email: 'aminata.gueye@isieco.sn', role: 'ADMINISTRATEUR_COMPTES', slug: 'administrateur-comptes' },
   // Compatibilité avec les identifiants techniques e2e antérieurs si encore présents
-  { email: 'e2e.superadmin@staging.isieco.test', role: 'SUPERADMIN', slug: 'superadmin-legacy', optional: true },
-  { email: 'e2e.citoyen@staging.isieco.test', role: 'CITOYEN', slug: 'citoyen-legacy', optional: true },
+  { email: 'e2e.superadmin@staging.isieco.test', role: 'SUPERADMIN', slug: 'superadmin-legacy', passwordKey: 'superadmin', optional: true },
+  { email: 'e2e.citoyen@staging.isieco.test', role: 'CITOYEN', slug: 'citoyen-legacy', passwordKey: 'citoyen', optional: true },
   { email: 'e2e.citoyen-secondaire@staging.isieco.test', role: 'CITOYEN', slug: 'citoyen-secondaire-legacy', passwordKey: 'CITOYEN_SECONDARY', optional: true },
-  { email: 'e2e.agent-qualification@staging.isieco.test', role: 'AGENT_QUALIFICATION', slug: 'agent-qualification-legacy', optional: true },
-  { email: 'e2e.responsable-traitement@staging.isieco.test', role: 'RESPONSABLE_TRAITEMENT', slug: 'responsable-traitement-legacy', optional: true },
-  { email: 'e2e.responsable-affectation@staging.isieco.test', role: 'RESPONSABLE_AFFECTATION', slug: 'responsable-affectation-legacy', optional: true },
-  { email: 'e2e.agent-terrain@staging.isieco.test', role: 'AGENT_TERRAIN', slug: 'agent-terrain-legacy', optional: true },
-  { email: 'e2e.verificateur-cloture@staging.isieco.test', role: 'VERIFICATEUR_CLOTURE', slug: 'verificateur-cloture-legacy', optional: true },
-  { email: 'e2e.gestionnaire-referentiel@staging.isieco.test', role: 'GESTIONNAIRE_REFERENTIEL', slug: 'gestionnaire-referentiel-legacy', optional: true },
-  { email: 'e2e.administrateur-comptes@staging.isieco.test', role: 'ADMINISTRATEUR_COMPTES', slug: 'administrateur-comptes-legacy', optional: true },
+  { email: 'e2e.agent-qualification@staging.isieco.test', role: 'AGENT_QUALIFICATION', slug: 'agent-qualification-legacy', passwordKey: 'agent-qualification', optional: true },
+  { email: 'e2e.responsable-traitement@staging.isieco.test', role: 'RESPONSABLE_TRAITEMENT', slug: 'responsable-traitement-legacy', passwordKey: 'responsable-traitement', optional: true },
+  { email: 'e2e.responsable-affectation@staging.isieco.test', role: 'RESPONSABLE_AFFECTATION', slug: 'responsable-affectation-legacy', passwordKey: 'responsable-affectation', optional: true },
+  { email: 'e2e.agent-terrain@staging.isieco.test', role: 'AGENT_TERRAIN', slug: 'agent-terrain-legacy', passwordKey: 'agent-terrain', optional: true },
+  { email: 'e2e.verificateur-cloture@staging.isieco.test', role: 'VERIFICATEUR_CLOTURE', slug: 'verificateur-cloture-legacy', passwordKey: 'verificateur-cloture', optional: true },
+  { email: 'e2e.gestionnaire-referentiel@staging.isieco.test', role: 'GESTIONNAIRE_REFERENTIEL', slug: 'gestionnaire-referentiel-legacy', passwordKey: 'gestionnaire-referentiel', optional: true },
+  { email: 'e2e.administrateur-comptes@staging.isieco.test', role: 'ADMINISTRATEUR_COMPTES', slug: 'administrateur-comptes-legacy', passwordKey: 'administrateur-comptes', optional: true },
 ];
 
 function requiredEnv(name) {
@@ -92,17 +92,6 @@ function validateTargets() {
   return { secretKey, publicKey, passwordSeed, commonPassword };
 }
 
-function accountKey(account) {
-  return account.passwordKey ?? account.role;
-}
-
-function passwordForAccount(account, seed, commonPassword) {
-  if (commonPassword) return commonPassword;
-  return createHmac('sha256', seed)
-    .update('isieco-staging-e2e:' + accountKey(account))
-    .digest('base64url') + 'A1!';
-}
-
 async function listAllUsers(admin) {
   const users = [];
   for (let page = 1; page <= 100; page += 1) {
@@ -152,7 +141,7 @@ async function main() {
 
   for (const account of targets) {
     const { data, error } = await admin.auth.admin.updateUserById(account.userId, {
-      password: passwordForAccount(account, passwordSeed, commonPassword),
+      password: stagingE2EPassword(account, { seed: passwordSeed, commonPassword }),
     });
     if (error || !data.user) {
       throw new Error(
@@ -178,7 +167,7 @@ async function main() {
     });
     const { data, error } = await verifier.auth.signInWithPassword({
       email: account.email,
-      password: passwordForAccount(account, passwordSeed, commonPassword),
+      password: stagingE2EPassword(account, { seed: passwordSeed, commonPassword }),
     });
     if (error || !data.session) {
       throw new Error(

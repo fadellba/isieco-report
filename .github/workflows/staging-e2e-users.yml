@@ -11,11 +11,6 @@ on:
           - NO
           - CREATE
         default: NO
-      common_password:
-        description: "Optional: Define a uniform password for all staging accounts (min 8 chars). If empty, derived passwords are used."
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -37,7 +32,7 @@ jobs:
       DIRECT_URL: ${{ secrets.STAGING_PRISMA_URL }}
       STAGING_SUPABASE_CA_CERT: ${{ secrets.STAGING_SUPABASE_CA_CERT }}
       STAGING_E2E_PASSWORD_SEED: ${{ secrets.STAGING_E2E_PASSWORD_SEED }}
-      STAGING_COMMON_PASSWORD: ${{ inputs.common_password || secrets.STAGING_COMMON_PASSWORD }}
+      STAGING_COMMON_PASSWORD: ${{ secrets.STAGING_COMMON_PASSWORD }}
     steps:
       - name: Validate staging-only credentials
         shell: bash
