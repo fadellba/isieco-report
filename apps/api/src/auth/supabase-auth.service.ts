@@ -29,18 +29,15 @@ export class SupabaseAuthService {
       : null;
   }
 
-  async createManagedUser(input: {
+  async inviteManagedUser(input: {
     email: string;
-    password: string;
     userMetadata: Record<string, string>;
   }): Promise<User> {
     const admin = this.requireAdminClient();
-    const { data, error } = await admin.auth.admin.createUser({
-      email: input.email,
-      password: input.password,
-      email_confirm: true,
-      user_metadata: input.userMetadata,
-    });
+    const { data, error } = await admin.auth.admin.inviteUserByEmail(
+      input.email,
+      { data: input.userMetadata },
+    );
     if (error) {
       if (error.code === 'email_exists' || /already registered|already exists/i.test(error.message)) {
         throw new ConflictException('Un compte utilise déjà cette adresse e-mail.');
