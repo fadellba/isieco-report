@@ -15,7 +15,11 @@ function basePrisma() {
     utilisateur: {
       findUnique: async ({ where }) => where.authUserId
         ? { idUtilisateur: actorId, etatCompte: 'ACTIF' }
-        : { idUtilisateur: memberId, etatCompte: 'ACTIF' },
+        : {
+            idUtilisateur: memberId,
+            etatCompte: 'ACTIF',
+            roles: [{ idRole: '77777777-7777-4777-8777-777777777777' }],
+          },
     },
     auditEvents: [],
   };
@@ -118,6 +122,32 @@ test('adds an active account to a team without delegation or availability record
   assert.equal(prisma.auditEvents[0].values[2], 'APPARTENANCE');
 });
 
+
+test('lists only active accounts with a current AGENT_TERRAIN role as assignable agents', async () => {
+  let args;
+  const prisma = basePrisma();
+  prisma.utilisateur.findMany = async (input) => {
+    args = input;
+    return [];
+  };
+
+  await new ReferentialsService(prisma).listAssignableAgents();
+
+  assert.deepEqual(args.where.etatCompte, 'ACTIF');
+  const roleFilter = args.where.roles.some;
+  assert.deepEqual(roleFilter.role, { codeRole: 'AGENT_TERRAIN' });
+  assert.ok(roleFilter.dateDebut.lte instanceof Date);
+  assert.deepEqual(roleFilter.OR, [
+    { dateFin: null },
+    { dateFin: { gt: roleFilter.dateDebut.lte } },
+  ]);
+  assert.deepEqual(args.select, {
+    idUtilisateur: true,
+    nom: true,
+    prenom: true,
+    email: true,
+  });
+});
 
 test('lists only current memberships of active accounts in team referentials', async () => {
   let args;
