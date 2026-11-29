@@ -25,16 +25,7 @@ export class CreateAccountDto {
   @MaxLength(30)
   telephone?: string;
 
-  @ApiProperty({ minLength: 12, maxLength: 128, description: 'Mot de passe initial robuste, remis au titulaire par un canal sûr.' })
-  @IsString()
-  @MinLength(12)
-  @MaxLength(128)
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/u, {
-    message: 'Le mot de passe initial doit inclure une minuscule, une majuscule, un chiffre et un caractère spécial.',
-  })
-  password!: string;
-
-  @ApiProperty({ enum: [...FUNCTIONAL_ROLE_CODES], example: 'AGENT_TERRAIN' })
-  @IsIn([...FUNCTIONAL_ROLE_CODES])
-  codeRole!: (typeof FUNCTIONAL_ROLE_CODES)[number];
+  @ApiProperty({ enum: ['CITOYEN', 'AGENT_TERRAIN'], example: 'AGENT_TERRAIN' })
+  @IsIn(['CITOYEN', 'AGENT_TERRAIN'])
+  codeRole!: 'CITOYEN' | 'AGENT_TERRAIN';
 }
