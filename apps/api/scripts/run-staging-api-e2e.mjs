@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { stagingE2EAccountKey, stagingE2EPassword } from './staging-e2e-auth.mjs';
+import { stagingE2EPassword, stagingE2ETokenKey } from './staging-e2e-auth.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { NestFactory } from '@nestjs/core';
 import { PrismaService } from '../dist/database/prisma.service.js';
@@ -194,7 +194,7 @@ async function signInAccounts() {
       throw new Error('Supabase sign-in failed for role ' + account.role + ': ' +
         (result.error ? result.error.message : 'No access token returned'));
     }
-    tokens.set(stagingE2EAccountKey(account), result.data.session.access_token);
+    tokens.set(stagingE2ETokenKey(account), result.data.session.access_token);
   }
   return tokens;
 }
@@ -206,7 +206,7 @@ async function verifyRoleMatrix(tokens) {
 
     const results = await Promise.all(accounts.map(async (account) => ({
       role: account.role,
-      result: await api(tokens.get(stagingE2EAccountKey(account)), route.path),
+      result: await api(tokens.get(stagingE2ETokenKey(account)), route.path),
     })));
 
     for (const item of results) {
