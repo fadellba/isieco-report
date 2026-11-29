@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase';
 import { OperationalMap } from './OperationalMap';
 import { EcoSkylineBanner } from '../../components/EcoSkylineBanner';
 import { AppIcon } from '../../components/AppIcon';
+import { LocationDisplay } from '../../components/LocationDisplay';
 
 interface CommandCenterFeature {
   kind: 'DOSSIER' | 'SIGNALEMENT' | 'INTERVENTION';
@@ -587,11 +588,14 @@ export function OperationalCommandCenter() {
                   )}
                 </div>
 
-                {selectedFeature.locationLabel && (
-                  <p className="text-xs text-slate-500 mt-2 truncate">
-                    📍 {selectedFeature.locationLabel}
-                  </p>
-                )}
+                <div className="mt-2">
+                  <LocationDisplay
+                    compact
+                    latitude={selectedFeature.latitude}
+                    longitude={selectedFeature.longitude}
+                    description={selectedFeature.locationLabel}
+                  />
+                </div>
 
                 <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                   {selectedActions.map((action) => (

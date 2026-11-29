@@ -37,6 +37,13 @@ export function validateEnvironment(
   parseUrl(config.DATABASE_URL, 'DATABASE_URL', POSTGRES_PROTOCOLS, errors);
   parseUrl(config.SUPABASE_URL, 'SUPABASE_URL', HTTP_PROTOCOLS, errors);
 
+  if (config.GEOCODING_ENDPOINT !== undefined && config.GEOCODING_ENDPOINT !== null && config.GEOCODING_ENDPOINT !== '') {
+    parseUrl(config.GEOCODING_ENDPOINT, 'GEOCODING_ENDPOINT', HTTP_PROTOCOLS, errors);
+  }
+  if (config.GEOCODING_USER_AGENT !== undefined && config.GEOCODING_USER_AGENT !== null && config.GEOCODING_USER_AGENT !== '' && !isNonEmptyString(config.GEOCODING_USER_AGENT)) {
+    errors.push('GEOCODING_USER_AGENT must be a non-empty application identifier when provided.');
+  }
+
   if (!isNonEmptyString(config.SUPABASE_ANON_KEY)) {
     errors.push('SUPABASE_ANON_KEY must be configured.');
   }

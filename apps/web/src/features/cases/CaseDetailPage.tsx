@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { FeedbackBanner, StatusBadge, type StatusTone } from '../../components/StatusBadge';
+import { LocationDisplay } from '../../components/LocationDisplay';
 
 interface Signalement {
   idSignalement: string;
@@ -477,15 +478,12 @@ export function CaseDetailPage() {
             <div className="case-detail-location__value">
               <span aria-hidden="true">⌖</span>
               <div>
-                <strong>{item.descriptionLocalisation || 'Repère non renseigné'}</strong>
-                <p>
-                  {mapUrl
-                    ? `${item.latitude}, ${item.longitude}`
-                    : 'Coordonnées GPS non renseignées'}
-                </p>
-                {item.precisionLocalisation ? (
-                  <small>Précision ±{item.precisionLocalisation} m</small>
-                ) : null}
+                <LocationDisplay
+                  latitude={item.latitude}
+                  longitude={item.longitude}
+                  description={item.descriptionLocalisation}
+                  precision={item.precisionLocalisation}
+                />
               </div>
             </div>
             {mapUrl ? (

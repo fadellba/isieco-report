@@ -16,6 +16,27 @@ function actorPrisma() {
   };
 }
 
+test('qualification queue requests newest submissions first and puts missing dates last', async () => {
+  let captured;
+  const prisma = {
+    $transaction: async (operations) => Promise.all(operations),
+    signalement: {
+      count: async () => 2,
+      findMany: async (query) => {
+        captured = query;
+        return [];
+      },
+    },
+  };
+  const result = await new QualificationService(prisma, {}).listQueue({ page: 1, pageSize: 20 });
+
+  assert.equal(result.total, 2);
+  assert.deepEqual(captured.orderBy, [
+    { dateSoumission: { sort: 'desc', nulls: 'last' } },
+    { idSignalement: 'desc' },
+  ]);
+});
+
 test('requestSupplement changes the report state and creates the inline request in one transaction', async () => {
   const calls = { created: null, reportUpdate: null, history: null, isolation: null, audit: 0 };
   const tx = {

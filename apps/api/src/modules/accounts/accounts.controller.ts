@@ -8,6 +8,9 @@ import { RolesGuard } from '../../auth/roles.guard.js';
 import { FunctionalRolePipe } from '../../common/pipes/functional-role.pipe.js';
 import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard.js';
 import { AssignRoleDto } from './dto/assign-role.dto.js';
+import { CreateAccountDto } from './dto/create-account.dto.js';
+import { UpdateAccountDto } from './dto/update-account.dto.js';
+import { SetAccountStatusDto } from './dto/set-account-status.dto.js';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto.js';
 import { AccountListResponseDto, AccountProfileResponseDto } from './dto/account-profile-response.dto.js';
 import { AccountsService } from './accounts.service.js';
@@ -49,6 +52,51 @@ export class AccountsController {
   @ApiForbiddenResponse({ description: 'Habilitation administrateur des comptes requise.' })
   list(@Query('page', new ParseIntPipe({ optional: true })) page = 1, @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 20) {
     return this.accounts.listAccounts(Math.max(1, page), Math.min(100, Math.max(1, pageSize)));
+  }
+
+  @Post()
+  @UseGuards(RolesGuard)
+  @Roles('ADMINISTRATEUR_COMPTES')
+  @ApiOperation({ summary: 'Invite un citoyen ou un agent terrain et crée son profil métier' })
+  @ApiBody({ type: CreateAccountDto })
+  @ApiCreatedResponse({ type: AccountProfileResponseDto })
+  @ApiConflictResponse({ description: 'Adresse e-mail déjà utilisée.' })
+  @ApiForbiddenResponse({ description: 'Habilitation administrateur des comptes requise.' })
+  create(@CurrentAuthUser() actor: User, @Body() dto: CreateAccountDto) {
+    return this.accounts.createAccount(actor.id, dto);
+  }
+
+  @Patch(':utilisateurId')
+  @UseGuards(RolesGuard)
+  @Roles('ADMINISTRATEUR_COMPTES')
+  @ApiOperation({ summary: 'Modifie les informations de profil d’un compte' })
+  @ApiParam({ name: 'utilisateurId', format: 'uuid' })
+  @ApiBody({ type: UpdateAccountDto })
+  @ApiOkResponse({ type: AccountProfileResponseDto })
+  @ApiNotFoundResponse({ description: 'Compte cible introuvable.' })
+  updateAccount(
+    @Param('utilisateurId', ParseUUIDPipe) utilisateurId: string,
+    @CurrentAuthUser() actor: User,
+    @Body() dto: UpdateAccountDto,
+  ) {
+    return this.accounts.updateManagedAccount(utilisateurId, actor.id, dto);
+  }
+
+  @Patch(':utilisateurId/status')
+  @UseGuards(RolesGuard)
+  @Roles('ADMINISTRATEUR_COMPTES')
+  @ApiOperation({ summary: 'Suspend ou réactive un compte dans Auth et dans le référentiel métier' })
+  @ApiParam({ name: 'utilisateurId', format: 'uuid' })
+  @ApiBody({ type: SetAccountStatusDto })
+  @ApiOkResponse({ type: AccountProfileResponseDto })
+  @ApiConflictResponse({ description: 'Auto-suspension ou suspension du dernier administrateur actif interdite.' })
+  @ApiNotFoundResponse({ description: 'Compte cible introuvable.' })
+  setStatus(
+    @Param('utilisateurId', ParseUUIDPipe) utilisateurId: string,
+    @CurrentAuthUser() actor: User,
+    @Body() dto: SetAccountStatusDto,
+  ) {
+    return this.accounts.setAccountStatus(utilisateurId, actor.id, dto);
   }
 
   @Post(':utilisateurId/roles')

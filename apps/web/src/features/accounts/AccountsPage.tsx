@@ -61,6 +61,17 @@ export function AccountsPage() {
   const [pendingRevocation, setPendingRevocation] = useState<PendingRevocation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [newAccount, setNewAccount] = useState({
+    email: '',
+    nom: '',
+    prenom: '',
+    telephone: '',
+    codeRole: 'CITOYEN' as 'CITOYEN' | 'AGENT_TERRAIN',
+  });
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [editValues, setEditValues] = useState({ nom: '', prenom: '', telephone: '' });
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -106,6 +117,91 @@ export function AccountsPage() {
         }),
       });
       setNotice('Le rôle ' + codeRole + ' a été attribué au compte ' + account.email + '.');
+      await loadAccounts();
+    } catch (requestError) {
+      setError(messageFromError(requestError));
+    } finally {
+      setSavingAccount(null);
+    }
+  }
+
+  async function createAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCreatingAccount(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.request<AuthenticatedProfile>('/accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: newAccount.email.trim(),
+          nom: newAccount.nom.trim(),
+          ...(newAccount.prenom.trim() ? { prenom: newAccount.prenom.trim() } : {}),
+          ...(newAccount.telephone.trim() ? { telephone: newAccount.telephone.trim() } : {}),
+          codeRole: newAccount.codeRole,
+        }),
+      });
+      setNotice('Invitation envoyée à ' + newAccount.email.trim() + '. Le titulaire pourra définir son mot de passe depuis le lien reçu.');
+      setNewAccount({ email: '', nom: '', prenom: '', telephone: '', codeRole: 'CITOYEN' });
+      setShowCreateForm(false);
+      setPage(1);
+      await loadAccounts();
+    } catch (requestError) {
+      setError(messageFromError(requestError));
+    } finally {
+      setCreatingAccount(false);
+    }
+  }
+
+  function beginEditAccount(account: AuthenticatedProfile) {
+    setEditingAccountId(account.utilisateurId);
+    setEditValues({
+      nom: account.nom,
+      prenom: account.prenom ?? '',
+      telephone: account.telephone ?? '',
+    });
+  }
+
+  async function updateAccount(event: FormEvent<HTMLFormElement>, account: AuthenticatedProfile) {
+    event.preventDefault();
+    setSavingAccount(account.utilisateurId);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.request<AuthenticatedProfile>('/accounts/' + account.utilisateurId, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          nom: editValues.nom.trim(),
+          prenom: editValues.prenom.trim(),
+          telephone: editValues.telephone.trim(),
+        }),
+      });
+      setNotice('Profil de ' + account.email + ' mis à jour.');
+      setEditingAccountId(null);
+      await loadAccounts();
+    } catch (requestError) {
+      setError(messageFromError(requestError));
+    } finally {
+      setSavingAccount(null);
+    }
+  }
+
+  async function changeAccountStatus(account: AuthenticatedProfile) {
+    const nextStatus = account.etatCompte === 'ACTIF' ? 'SUSPENDU' : 'ACTIF';
+    const verb = nextStatus === 'SUSPENDU' ? 'suspendre' : 'réactiver';
+    if (!window.confirm('Confirmer la volonté de ' + verb + ' le compte de ' + account.email + ' ?')) return;
+    setSavingAccount(account.utilisateurId);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.request<AuthenticatedProfile>('/accounts/' + account.utilisateurId + '/status', {
+        method: 'PATCH',
+        body: JSON.stringify({ etatCompte: nextStatus }),
+      });
+      setNotice(nextStatus === 'SUSPENDU'
+        ? 'Compte de ' + account.email + ' suspendu.'
+        : 'Compte de ' + account.email + ' réactivé.');
+      setPendingRevocation(null);
       await loadAccounts();
     } catch (requestError) {
       setError(messageFromError(requestError));
@@ -180,6 +276,13 @@ export function AccountsPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              onClick={() => setShowCreateForm((open) => !open)}
+              className="rounded-xl bg-brand-forest px-4 py-2.5 text-sm font-bold text-white transition hover:bg-eco-600"
+            >
+              {showCreateForm ? 'Fermer' : '＋ Ajouter un utilisateur'}
+            </button>
+            <button
+              type="button"
               onClick={() => void loadAccounts()}
               disabled={loading}
               className="rounded-xl border border-line-strong bg-white px-4 py-2.5 text-sm font-bold text-ink-600 transition hover:bg-surface-base disabled:opacity-50"
@@ -223,6 +326,58 @@ export function AccountsPage() {
         </FeedbackBanner>
       ) : null}
       {notice ? <FeedbackBanner tone="success">{notice}</FeedbackBanner> : null}
+
+      {showCreateForm ? (
+        <form onSubmit={(event) => void createAccount(event)} className="rounded-2xl border border-line-strong bg-white p-5 shadow-sm">
+          <div className="mb-4">
+            <h2 className="text-lg font-extrabold text-ink-900">Inviter un citoyen ou un agent</h2>
+            <p className="mt-1 text-xs leading-5 text-ink-500">
+              Un lien d’invitation sera envoyé à l’adresse indiquée. Le titulaire définira lui-même son mot de passe.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="block text-xs font-semibold text-ink-600">
+              Adresse e-mail
+              <input required type="email" maxLength={254} value={newAccount.email}
+                onChange={(event) => setNewAccount((value) => ({ ...value, email: event.target.value }))}
+                className="mt-1 w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm" />
+            </label>
+            <label className="block text-xs font-semibold text-ink-600">
+              Nom
+              <input required minLength={2} maxLength={100} value={newAccount.nom}
+                onChange={(event) => setNewAccount((value) => ({ ...value, nom: event.target.value }))}
+                className="mt-1 w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm" />
+            </label>
+            <label className="block text-xs font-semibold text-ink-600">
+              Prénom
+              <input maxLength={100} value={newAccount.prenom}
+                onChange={(event) => setNewAccount((value) => ({ ...value, prenom: event.target.value }))}
+                className="mt-1 w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm" />
+            </label>
+            <label className="block text-xs font-semibold text-ink-600">
+              Téléphone
+              <input maxLength={30} value={newAccount.telephone}
+                onChange={(event) => setNewAccount((value) => ({ ...value, telephone: event.target.value }))}
+                className="mt-1 w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm" />
+            </label>
+            <label className="block text-xs font-semibold text-ink-600">
+              Type de compte
+              <select value={newAccount.codeRole}
+                onChange={(event) => setNewAccount((value) => ({ ...value, codeRole: event.target.value as 'CITOYEN' | 'AGENT_TERRAIN' }))}
+                className="mt-1 w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm">
+                <option value="CITOYEN">Citoyen</option>
+                <option value="AGENT_TERRAIN">Agent de terrain</option>
+              </select>
+            </label>
+          </div>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setShowCreateForm(false)} className="rounded-xl border border-line-strong px-4 py-2 text-sm font-bold text-ink-600">Annuler</button>
+            <button type="submit" disabled={creatingAccount} className="rounded-xl bg-brand-forest px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+              {creatingAccount ? 'Envoi de l’invitation…' : 'Créer et envoyer l’invitation'}
+            </button>
+          </div>
+        </form>
+      ) : null}
 
       <section className="overflow-hidden rounded-2xl border border-line-strong bg-white">
         <div className="border-b border-line-subtle p-5">
@@ -379,6 +534,47 @@ export function AccountsPage() {
                     />
                   </div>
                   <p className="mt-1 break-all text-sm text-ink-500">{account.email}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => editingAccountId === account.utilisateurId ? setEditingAccountId(null) : beginEditAccount(account)}
+                      className="rounded-lg border border-line-strong bg-white px-3 py-2 text-xs font-bold text-ink-600">
+                      {editingAccountId === account.utilisateurId ? 'Fermer la modification' : 'Modifier le profil'}
+                    </button>
+                    <button type="button" onClick={() => void changeAccountStatus(account)}
+                      disabled={savingAccount === account.utilisateurId}
+                      className={account.etatCompte === 'ACTIF'
+                        ? 'rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 disabled:opacity-50'
+                        : 'rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-50'}>
+                      {savingAccount === account.utilisateurId ? 'Mise à jour…' : account.etatCompte === 'ACTIF' ? 'Suspendre le compte' : 'Réactiver le compte'}
+                    </button>
+                  </div>
+                  {editingAccountId === account.utilisateurId ? (
+                    <form onSubmit={(event) => void updateAccount(event, account)} className="mt-4 grid gap-3 rounded-xl border border-line-subtle bg-surface-base p-4 sm:grid-cols-2">
+                      <label className="block text-xs font-semibold text-ink-600">
+                        Nom
+                        <input required minLength={2} maxLength={100} value={editValues.nom}
+                          onChange={(event) => setEditValues((value) => ({ ...value, nom: event.target.value }))}
+                          className="mt-1 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="block text-xs font-semibold text-ink-600">
+                        Prénom
+                        <input maxLength={100} value={editValues.prenom}
+                          onChange={(event) => setEditValues((value) => ({ ...value, prenom: event.target.value }))}
+                          className="mt-1 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="block text-xs font-semibold text-ink-600">
+                        Téléphone
+                        <input maxLength={30} value={editValues.telephone}
+                          onChange={(event) => setEditValues((value) => ({ ...value, telephone: event.target.value }))}
+                          className="mt-1 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <div className="flex items-end">
+                        <button type="submit" disabled={savingAccount === account.utilisateurId}
+                          className="w-full rounded-lg bg-brand-forest px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                          {savingAccount === account.utilisateurId ? 'Enregistrement…' : 'Enregistrer le profil'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
                   <p className="mt-4 text-[11px] font-extrabold uppercase tracking-[0.12em] text-ink-400">
                     Habilitations attribuées
                   </p>

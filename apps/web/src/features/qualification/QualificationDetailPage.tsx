@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { FeedbackBanner, StatusBadge } from '../../components/StatusBadge';
+import { LocationDisplay } from '../../components/LocationDisplay';
 
 interface ReportContent {
   idTypeDechet: string;
@@ -299,12 +300,12 @@ export function QualificationDetailPage() {
               </div>
               <div>
                 <span>LOCALISATION</span>
-                <strong>{report.descriptionLocalisation || 'Repère non renseigné'}</strong>
-                <p>
-                  {report.latitude && report.longitude
-                    ? `GPS : ${report.latitude}, ${report.longitude}${report.precisionLocalisation ? ` · précision ±${report.precisionLocalisation} m` : ''}`
-                    : 'Coordonnées GPS non renseignées'}
-                </p>
+                <LocationDisplay
+                  latitude={report.latitude}
+                  longitude={report.longitude}
+                  description={report.descriptionLocalisation}
+                  precision={report.precisionLocalisation}
+                />
               </div>
               {report.latitude && report.longitude ? (
                 <a

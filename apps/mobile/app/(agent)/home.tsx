@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -48,6 +48,12 @@ export default function AgentHomeScreen() {
       setRefreshing(false);
     }
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   const pending = assignments.filter(
     (item) => item.etatAffectation === 'ACTIVE' && item.decisionEquipe === 'EN_ATTENTE',

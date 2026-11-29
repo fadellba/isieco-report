@@ -44,7 +44,7 @@ export class QualificationService {
       this.prisma.signalement.count({ where }),
       this.prisma.signalement.findMany({
         where,
-        orderBy: [{ dateSoumission: 'asc' }, { idSignalement: 'asc' }],
+        orderBy: [{ dateSoumission: { sort: 'desc', nulls: 'last' } }, { idSignalement: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: {
