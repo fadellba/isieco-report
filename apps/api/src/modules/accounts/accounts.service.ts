@@ -274,23 +274,22 @@ export class AccountsService {
     if (suspending && target.authUserId === actorAuthUserId) {
       throw new ConflictException('Vous ne pouvez pas suspendre votre propre compte administrateur.');
     }
-    if (suspending && target.roles.some(({ role }) => role.codeRole === 'ADMINISTRATEUR_COMPTES')) {
-      const activeAdministrators = await this.prisma.utilisateurRole.count({
-        where: {
-          role: { codeRole: 'ADMINISTRATEUR_COMPTES' },
-          utilisateur: { etatCompte: 'ACTIF' },
-          ...activeRoleFilter(new Date()),
-        },
-      });
-      if (activeAdministrators <= 1) {
-        throw new ConflictException('La suspension du dernier administrateur actif est interdite.');
-      }
-    }
-
     const auth = this.requireSupabaseAuth();
     await auth.setManagedUserBanned(target.authUserId, suspending);
     try {
       await this.prisma.$transaction(async (tx) => {
+        if (suspending && target.roles.some(({ role }) => role.codeRole === 'ADMINISTRATEUR_COMPTES')) {
+          const activeAdministrators = await tx.utilisateurRole.count({
+            where: {
+              role: { codeRole: 'ADMINISTRATEUR_COMPTES' },
+              utilisateur: { etatCompte: 'ACTIF' },
+              ...activeRoleFilter(new Date()),
+            },
+          });
+          if (activeAdministrators <= 1) {
+            throw new ConflictException('La suspension du dernier administrateur actif est interdite.');
+          }
+        }
         const changed = await tx.utilisateur.updateMany({
           where: { idUtilisateur: utilisateurId, etatCompte: target.etatCompte },
           data: { etatCompte: dto.etatCompte },
