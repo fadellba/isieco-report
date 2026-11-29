@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import test from 'node:test';
-import { stagingE2EAccountKey, stagingE2EPassword } from '../scripts/staging-e2e-auth.mjs';
+import { stagingE2EAccountKey, stagingE2EPassword, stagingE2ETokenKey } from '../scripts/staging-e2e-auth.mjs';
 
 const seed = 'a'.repeat(48);
 
@@ -18,6 +18,19 @@ test('uses the same canonical key even when the runner only has the test account
   assert.equal(
     stagingE2EPassword(seededAccount, { seed }),
     stagingE2EPassword(runnerAccount, { seed }),
+  );
+});
+
+
+test('keeps API role-token lookup keys separate from deterministic password keys', () => {
+  assert.equal(stagingE2ETokenKey({ role: 'CITOYEN', slug: 'citoyen' }), 'CITOYEN');
+  assert.equal(
+    stagingE2ETokenKey({
+      role: 'CITOYEN',
+      slug: 'citoyen-secondaire',
+      passwordKey: 'CITOYEN_SECONDARY',
+    }),
+    'CITOYEN_SECONDARY',
   );
 });
 
