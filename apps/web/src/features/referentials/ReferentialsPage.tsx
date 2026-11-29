@@ -26,6 +26,13 @@ interface TeamMember {
   };
 }
 
+interface AgentOption {
+  idUtilisateur: string;
+  nom: string;
+  prenom: string | null;
+  email: string;
+}
+
 interface TeamSkill {
   idCompetenceEquipe: string;
   idTypeDechet: string;
@@ -77,12 +84,17 @@ export function ReferentialsPage() {
   const [tab, setTab] = useState<PageTab>('types');
   const [wasteTypes, setWasteTypes] = useState<WasteType[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
+  const [agents, setAgents] = useState<AgentOption[]>([]);
   const [includeInactive, setIncludeInactive] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [showTypeForm, setShowTypeForm] = useState(false);
   const [showTeamForm, setShowTeamForm] = useState(false);
+  const [editingTypeId, setEditingTypeId] = useState<string | null>(null);
+  const [typeEdit, setTypeEdit] = useState({ libelle: '', description: '' });
+  const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
+  const [teamEdit, setTeamEdit] = useState({ nomEquipe: '', description: '' });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -101,14 +113,16 @@ export function ReferentialsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [types, teamRows] = await Promise.all([
+      const [types, teamRows, agentRows] = await Promise.all([
         api.request<WasteType[]>(
           '/referentials/waste-types?includeInactive=' + String(includeInactive),
         ),
         api.request<Team[]>('/referentials/teams'),
+        api.request<AgentOption[]>('/referentials/agents'),
       ]);
       setWasteTypes(types);
       setTeams(teamRows);
+      setAgents(agentRows);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -164,6 +178,27 @@ export function ReferentialsPage() {
     }
   }
 
+  function beginEditType(item: WasteType) {
+    setEditingTypeId(item.idTypeDechet);
+    setTypeEdit({ libelle: item.libelle, description: item.description ?? '' });
+  }
+
+  async function updateWasteType(event: FormEvent<HTMLFormElement>, item: WasteType) {
+    event.preventDefault();
+    const saved = await execute(
+      'type-edit-' + item.idTypeDechet,
+      () => api.request('/referentials/waste-types/' + item.idTypeDechet, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          libelle: typeEdit.libelle.trim(),
+          description: typeEdit.description.trim(),
+        }),
+      }),
+      'Type de déchet mis à jour.',
+    );
+    if (saved) setEditingTypeId(null);
+  }
+
   async function toggleWasteType(item: WasteType) {
     if (
       item.actif &&
@@ -205,6 +240,27 @@ export function ReferentialsPage() {
       setTeamDescription('');
       setShowTeamForm(false);
     }
+  }
+
+  function beginEditTeam(team: Team) {
+    setEditingTeamId(team.idEquipe);
+    setTeamEdit({ nomEquipe: team.nomEquipe, description: team.description ?? '' });
+  }
+
+  async function updateTeam(event: FormEvent<HTMLFormElement>, team: Team) {
+    event.preventDefault();
+    const saved = await execute(
+      'team-edit-' + team.idEquipe,
+      () => api.request('/referentials/teams/' + team.idEquipe, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          nomEquipe: teamEdit.nomEquipe.trim(),
+          description: teamEdit.description.trim(),
+        }),
+      }),
+      'Équipe mise à jour.',
+    );
+    if (saved) setEditingTeamId(null);
   }
 
   async function toggleTeam(team: Team) {
@@ -640,18 +696,49 @@ export function ReferentialsPage() {
                   label: 'Actions',
                   className: 'text-right',
                   render: (item) => (
-                    <button
-                      type="button"
-                      onClick={() => void toggleWasteType(item)}
-                      disabled={busy === 'type-' + item.idTypeDechet}
-                      className={secondaryClass}
-                    >
-                      {busy === 'type-' + item.idTypeDechet
-                        ? 'Mise à jour…'
-                        : item.actif
-                          ? 'Désactiver'
-                          : 'Réactiver'}
-                    </button>
+                    <div className="flex flex-col items-end gap-2">
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button type="button" onClick={() => editingTypeId === item.idTypeDechet ? setEditingTypeId(null) : beginEditType(item)}
+                          className={secondaryClass}>
+                          {editingTypeId === item.idTypeDechet ? 'Fermer' : 'Modifier'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void toggleWasteType(item)}
+                          disabled={busy === 'type-' + item.idTypeDechet}
+                          className={secondaryClass}
+                        >
+                          {busy === 'type-' + item.idTypeDechet
+                            ? 'Mise à jour…'
+                            : item.actif
+                              ? 'Désactiver'
+                              : 'Réactiver'}
+                        </button>
+                      </div>
+                      {editingTypeId === item.idTypeDechet ? (
+                        <form onSubmit={(event) => void updateWasteType(event, item)} className="w-64 space-y-2 rounded-xl border border-line-subtle bg-surface-base p-3 text-left">
+                          <label className={labelClass}>
+                            Code (non modifiable)
+                            <input readOnly value={item.codeType} className={inputClass + ' bg-slate-50'} />
+                          </label>
+                          <label className={labelClass}>
+                            Libellé
+                            <input required maxLength={255} value={typeEdit.libelle}
+                              onChange={(event) => setTypeEdit((value) => ({ ...value, libelle: event.target.value }))}
+                              className={inputClass} />
+                          </label>
+                          <label className={labelClass}>
+                            Description
+                            <textarea maxLength={2000} rows={3} value={typeEdit.description}
+                              onChange={(event) => setTypeEdit((value) => ({ ...value, description: event.target.value }))}
+                              className={inputClass} />
+                          </label>
+                          <button type="submit" disabled={busy === 'type-edit-' + item.idTypeDechet} className={buttonClass}>
+                            {busy === 'type-edit-' + item.idTypeDechet ? 'Enregistrement…' : 'Enregistrer'}
+                          </button>
+                        </form>
+                      ) : null}
+                    </div>
                   ),
                 },
               ]}
@@ -802,19 +889,45 @@ export function ReferentialsPage() {
                         </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void toggleTeam(team)}
-                      disabled={busy === 'team-' + team.idEquipe}
-                      className={secondaryClass}
-                    >
-                      {busy === 'team-' + team.idEquipe
-                        ? 'Mise à jour…'
-                        : statusActive
-                          ? 'Désactiver l’équipe'
-                          : 'Réactiver l’équipe'}
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => editingTeamId === team.idEquipe ? setEditingTeamId(null) : beginEditTeam(team)}
+                        className={secondaryClass}>
+                        {editingTeamId === team.idEquipe ? 'Fermer' : 'Modifier'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void toggleTeam(team)}
+                        disabled={busy === 'team-' + team.idEquipe}
+                        className={secondaryClass}
+                      >
+                        {busy === 'team-' + team.idEquipe
+                          ? 'Mise à jour…'
+                          : statusActive
+                            ? 'Désactiver l’équipe'
+                            : 'Réactiver l’équipe'}
+                      </button>
+                    </div>
                   </div>
+
+                  {editingTeamId === team.idEquipe ? (
+                    <form onSubmit={(event) => void updateTeam(event, team)} className="grid gap-3 border-t border-line-subtle bg-white p-5 sm:grid-cols-[1fr_1.3fr_auto] sm:items-end">
+                      <label className={labelClass}>
+                        Nom de l’équipe
+                        <input required maxLength={150} value={teamEdit.nomEquipe}
+                          onChange={(event) => setTeamEdit((value) => ({ ...value, nomEquipe: event.target.value }))}
+                          className={inputClass} />
+                      </label>
+                      <label className={labelClass}>
+                        Description
+                        <input maxLength={2000} value={teamEdit.description}
+                          onChange={(event) => setTeamEdit((value) => ({ ...value, description: event.target.value }))}
+                          className={inputClass} />
+                      </label>
+                      <button type="submit" disabled={busy === 'team-edit-' + team.idEquipe} className={buttonClass}>
+                        {busy === 'team-edit-' + team.idEquipe ? 'Enregistrement…' : 'Enregistrer'}
+                      </button>
+                    </form>
+                  ) : null}
 
                   <div className="grid border-t border-line-subtle bg-surface-base sm:grid-cols-2">
                     <div className="border-b border-line-subtle p-4 sm:border-b-0 sm:border-r">
@@ -904,14 +1017,14 @@ export function ReferentialsPage() {
                         className="space-y-3 rounded-xl border border-dashed border-line-strong bg-surface-base p-4"
                       >
                         <div>
-                          <p className="text-xs font-extrabold text-ink-800">Ajouter un membre</p>
+                          <p className="text-xs font-extrabold text-ink-800">Affecter un agent à l’équipe</p>
                           <p className="mt-1 text-[11px] leading-5 text-ink-500">
-                            Utilisez l’identifiant utilisateur UUID du compte existant.
+                            Seuls les comptes actifs disposant du rôle Agent de terrain sont proposés.
                           </p>
                         </div>
                         <label className={labelClass}>
-                          Identifiant du compte
-                          <input
+                          Agent de terrain
+                          <select
                             required
                             value={memberIds[team.idEquipe] ?? ''}
                             onChange={(event) =>
@@ -921,8 +1034,16 @@ export function ReferentialsPage() {
                               }))
                             }
                             className={inputClass}
-                            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                          />
+                          >
+                            <option value="">Sélectionner un agent</option>
+                            {agents
+                              .filter((agent) => !currentTeamMembers.some((member) => member.idUtilisateur === agent.idUtilisateur))
+                              .map((agent) => (
+                                <option key={agent.idUtilisateur} value={agent.idUtilisateur}>
+                                  {(agent.prenom ? agent.prenom + ' ' : '') + agent.nom + ' · ' + agent.email}
+                                </option>
+                              ))}
+                          </select>
                         </label>
                         <label className={labelClass}>
                           Fonction dans l’équipe
