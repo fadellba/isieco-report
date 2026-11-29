@@ -5,9 +5,13 @@ import { stagingE2EAccountKey, stagingE2EPassword } from '../scripts/staging-e2e
 
 const seed = 'a'.repeat(48);
 
-test('uses the same canonical slug for the citizen seeder and E2E runner', () => {
+test('uses the same canonical key even when the runner only has the test account email', () => {
   const seededAccount = { slug: 'citoyen', role: 'CITOYEN' };
-  const runnerAccount = { slug: 'citoyen', role: 'CITOYEN' };
+  const runnerAccount = {
+    email: 'E2E.CITOYEN@STAGING.ISIECO.TEST',
+    slug: 'wrong-role-derived-key',
+    role: 'CITOYEN',
+  };
 
   assert.equal(stagingE2EAccountKey(seededAccount), 'citoyen');
   assert.equal(stagingE2EAccountKey(runnerAccount), 'citoyen');
@@ -46,7 +50,7 @@ test('supports only the persisted shared common-password override', () => {
   );
   assert.throws(
     () => stagingE2EPassword({}, { seed }),
-    /must define passwordKey, slug, or role/,
+    /must define a canonical passwordKey, slug, or role/,
   );
 });
 
