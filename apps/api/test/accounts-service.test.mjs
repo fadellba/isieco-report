@@ -215,6 +215,111 @@ test('revokeRole protects the last active account administrator', async () => {
   );
 });
 
+test('createAccount invites by email and creates the profile and first role in one audited transaction', async () => {
+  const invitedAuthId = '55555555-5555-4555-8555-555555555555';
+  const admin = {
+    idUtilisateur: adminId,
+    etatCompte: 'ACTIF',
+    roles: [{ role: { codeRole: 'ADMINISTRATEUR_COMPTES' } }],
+  };
+  const createdProfile = profileRow({
+    authUserId: invitedAuthId,
+    email: 'agent@example.test',
+    roles: [{ role: { codeRole: 'AGENT_TERRAIN', libelleRole: 'Agent de terrain' } }],
+  });
+  const calls = { invite: null, create: null, audit: [], isolation: null };
+  const role = { idRole: roleId, codeRole: 'AGENT_TERRAIN', libelleRole: 'Agent de terrain' };
+  const tx = {
+    utilisateur: {
+      create: async ({ data }) => {
+        calls.create = data;
+        return { idUtilisateur: userId };
+      },
+    },
+    $executeRaw: async (strings, ...values) => {
+      calls.audit.push({ sql: strings.join('?'), values });
+      return 1;
+    },
+  };
+  const prisma = {
+    utilisateur: {
+      findUnique: async ({ where }) => {
+        if (where.authUserId === authId) return admin;
+        if (where.authUserId === invitedAuthId) return createdProfile;
+        if (where.email) return null;
+        throw new Error('Unexpected account lookup');
+      },
+    },
+    role: { findUnique: async () => role },
+    $transaction: async (operation, options) => {
+      calls.isolation = options.isolationLevel;
+      return operation(tx);
+    },
+  };
+  const auth = {
+    inviteManagedUser: async (input) => {
+      calls.invite = input;
+      return { id: invitedAuthId, email: input.email };
+    },
+    deleteManagedUser: async () => {},
+  };
+  const service = new AccountsService(prisma, auth);
+  const result = await service.createAccount(authId, {
+    email: ' Agent@Example.Test ',
+    nom: 'Diop',
+    prenom: 'Awa',
+    codeRole: 'AGENT_TERRAIN',
+  });
+
+  assert.equal(calls.invite.email, 'agent@example.test');
+  assert.equal(calls.invite.userMetadata.nom, 'Diop');
+  assert.equal(calls.create.authUserId, invitedAuthId);
+  assert.equal(calls.create.roles.create.attribuant.connect.idUtilisateur, adminId);
+  assert.equal(calls.isolation, 'Serializable');
+  assert.equal(calls.audit.length, 2);
+  assert.ok(calls.audit[0].values.includes('COMPTE_CREE'));
+  assert.ok(calls.audit[1].values.includes('ROLE_ATTRIBUE'));
+  assert.equal(result.email, 'agent@example.test');
+  assert.equal(result.roles[0].code, 'AGENT_TERRAIN');
+});
+
+test('setAccountStatus rolls back an Auth ban when it would suspend the last administrator', async () => {
+  const targetAuthId = '55555555-5555-4555-8555-555555555555';
+  const adminRole = { codeRole: 'ADMINISTRATEUR_COMPTES', libelleRole: 'Administrateur des comptes' };
+  const admin = {
+    idUtilisateur: adminId,
+    authUserId: authId,
+    etatCompte: 'ACTIF',
+    roles: [{ role: adminRole }],
+  };
+  const target = {
+    idUtilisateur: userId,
+    authUserId: targetAuthId,
+    etatCompte: 'ACTIF',
+    roles: [{ role: adminRole }],
+  };
+  const authCalls = [];
+  const prisma = {
+    utilisateur: {
+      findUnique: async ({ where }) => where.authUserId ? admin : target,
+    },
+    $transaction: async (operation) => operation({
+      utilisateurRole: { count: async () => 1 },
+      utilisateur: { updateMany: async () => { throw new Error('must not update'); } },
+    }),
+  };
+  const auth = {
+    setManagedUserBanned: async (_id, banned) => { authCalls.push(banned); },
+  };
+  const service = new AccountsService(prisma, auth);
+
+  await assert.rejects(
+    service.setAccountStatus(userId, authId, { etatCompte: 'SUSPENDU' }),
+    (error) => error instanceof ConflictException && error.getStatus() === 409,
+  );
+  assert.deepEqual(authCalls, [true, false]);
+});
+
 test('assignRole writes only the role history row in a serializable transaction', async () => {
   const citizenRole = { idRole: roleId, codeRole: 'AGENT_TERRAIN', libelleRole: 'Agent terrain' };
   let created;
