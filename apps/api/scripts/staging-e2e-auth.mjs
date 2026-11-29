@@ -22,6 +22,14 @@ export function stagingE2EAccountKey(account) {
   return key;
 }
 
+export function stagingE2ETokenKey(account) {
+  const key = account.passwordKey ?? account.role;
+  if (typeof key !== 'string' || key.trim().length === 0) {
+    throw new Error('A staging E2E account must define a role or token passwordKey.');
+  }
+  return key;
+}
+
 export function stagingE2EPassword(account, options = {}) {
   const commonPassword = typeof options.commonPassword === 'string'
     ? options.commonPassword.trim()
