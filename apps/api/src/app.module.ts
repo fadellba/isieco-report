@@ -14,6 +14,7 @@ import { VerificationModule } from './modules/verification/verification.module.j
 import { ReferentialsModule } from './modules/referentials/referentials.module.js';
 import { CommandCenterModule } from './modules/command-center/command-center.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { LocationsModule } from './modules/locations/locations.module.js';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     ReferentialsModule,
     CommandCenterModule,
     NotificationsModule,
+    LocationsModule,
   ],
 })
 export class AppModule {}
