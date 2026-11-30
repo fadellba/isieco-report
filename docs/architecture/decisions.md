@@ -26,6 +26,14 @@ Les décisions suivantes sont acceptées pour le MVP. Toute modification ultéri
 
 **Statut : accepté.** Les secrets restent côté serveur, les buckets de médias sont privés par défaut, les entrées sont validées et les décisions sensibles sont auditables. RLS complète la sécurité des accès Supabase ; elle ne remplace pas les autorisations métier NestJS.
 
+## ADR-0007 : chef d’équipe porté par l’appartenance
+
+**Statut : accepté.** La fonction de chef d’équipe est une responsabilité locale à une équipe, et non un rôle global supplémentaire. Elle est enregistrée dans `AppartenanceEquipe.fonction` avec la valeur `CHEF_EQUIPE`. Les autres membres utilisent `MEMBRE`.
+
+La création d’une équipe exige la désignation d’un compte actif portant le rôle `AGENT_TERRAIN`. Seul le chef actuellement rattaché à l’équipe peut accepter ou refuser une affectation. Les autres membres conservent la consultation des missions et les droits d’exécution des interventions. Le contrôle est appliqué côté API ; masquer les boutons côté client ne constitue pas un contrôle d’accès.
+
+Le remplacement du chef clôt la période de fonction précédente et crée une nouvelle période, afin de conserver la chronologie des appartenances. Un index SQL partiel empêche deux appartenances de chef ouvertes simultanément pour une même équipe.
+
 ## Journal des décisions futures
 
 Toute intégration externe, mode hors connexion, notification, exigence de disponibilité, changement de fournisseur d'hébergement ou séparation en microservices doit faire l'objet d'une décision explicite avant implémentation.

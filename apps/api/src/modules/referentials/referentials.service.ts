@@ -12,6 +12,7 @@ import type { CreateWasteTypeDto } from './dto/create-waste-type.dto.js';
 import type { UpdateTeamDto } from './dto/update-team.dto.js';
 import type { UpdateWasteTypeDto } from './dto/update-waste-type.dto.js';
 import type { CreateTeamMembershipDto, EndTeamMembershipDto } from './dto/team-membership.dto.js';
+import type { SetTeamLeaderDto } from './dto/set-team-leader.dto.js';
 import type { CreateTeamSkillDto, EndTeamSkillDto } from './dto/team-skill.dto.js';
 
 type Transaction = Prisma.TransactionClient;
@@ -143,11 +144,44 @@ export class ReferentialsService {
   async createTeam(dto: CreateTeamDto, authUserId: string) {
     const actorId = await this.actorId(authUserId);
     return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const chef = await tx.utilisateur.findUnique({
+        where: { idUtilisateur: dto.idChefEquipe },
+        select: {
+          idUtilisateur: true,
+          etatCompte: true,
+          roles: {
+            where: {
+              dateDebut: { lte: now },
+              OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+              role: { codeRole: 'AGENT_TERRAIN' },
+            },
+            select: { idRole: true },
+          },
+        },
+      });
+      if (!chef) throw new NotFoundException('Chef d’équipe introuvable.');
+      if (chef.etatCompte !== 'ACTIF') {
+        throw new ConflictException('Le chef d’équipe doit disposer d’un compte actif.');
+      }
+      if (!chef.roles.length) {
+        throw new ConflictException('Le chef d’équipe doit posséder le rôle AGENT_TERRAIN.');
+      }
+
       const created = await tx.equipe.create({
         data: {
           nomEquipe: dto.nomEquipe.trim(),
           description: dto.description?.trim() || null,
           etatEquipe: dto.etatEquipe.trim().toUpperCase() || 'ACTIVE',
+        },
+      });
+      await tx.appartenanceEquipe.create({
+        data: {
+          idEquipe: created.idEquipe,
+          idUtilisateur: chef.idUtilisateur,
+          dateDebut: now,
+          dateFin: null,
+          fonction: 'CHEF_EQUIPE',
         },
       });
       await recordBusinessEvent(tx, {
@@ -156,13 +190,35 @@ export class ReferentialsService {
         entityType: 'EQUIPE',
         entityId: created.idEquipe,
       });
+      await recordBusinessEvent(tx, {
+        actorId,
+        actionCode: 'APPARTENANCE_EQUIPE_AJOUTEE',
+        entityType: 'APPARTENANCE',
+        entityId: chef.idUtilisateur,
+        metadata: { teamId: created.idEquipe },
+      });
       return created;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async updateTeam(teamId: string, dto: UpdateTeamDto, authUserId: string) {
     const actorId = await this.actorId(authUserId);
     return this.prisma.$transaction(async (tx) => {
+      if (dto.etatEquipe?.trim().toUpperCase() === 'ACTIVE') {
+        const now = new Date();
+        const leader = await tx.appartenanceEquipe.findFirst({
+          where: {
+            idEquipe: teamId,
+            fonction: 'CHEF_EQUIPE',
+            dateDebut: { lte: now },
+            OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+          },
+          select: { idUtilisateur: true },
+        });
+        if (!leader) {
+          throw new ConflictException('Désignez un chef d’équipe avant de réactiver cette équipe.');
+        }
+      }
       const updated = await tx.equipe.updateMany({
         where: { idEquipe: teamId },
         data: {
@@ -181,6 +237,118 @@ export class ReferentialsService {
       });
       return result;
     });
+  }
+
+  async setTeamLeader(teamId: string, dto: SetTeamLeaderDto, authUserId: string) {
+    const actorId = await this.actorId(authUserId);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const team = await tx.equipe.findUnique({
+          where: { idEquipe: teamId },
+          select: { idEquipe: true },
+        });
+        if (!team) throw new NotFoundException('Équipe introuvable.');
+
+        const now = new Date();
+        const memberships = await tx.appartenanceEquipe.findMany({
+          where: {
+            idEquipe: teamId,
+            dateDebut: { lte: now },
+            OR: [{ dateFin: null }, { dateFin: { gte: now } }],
+          },
+          select: { idUtilisateur: true, dateDebut: true, fonction: true },
+        });
+        const candidateMembership = memberships.find(
+          (membership) => membership.idUtilisateur === dto.idUtilisateur,
+        );
+        if (!candidateMembership) {
+          throw new NotFoundException('Le chef désigné doit déjà être membre actif de cette équipe.');
+        }
+
+        const candidate = await tx.utilisateur.findUnique({
+          where: { idUtilisateur: dto.idUtilisateur },
+          select: {
+            idUtilisateur: true,
+            etatCompte: true,
+            roles: {
+              where: {
+                dateDebut: { lte: now },
+                OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+                role: { codeRole: 'AGENT_TERRAIN' },
+              },
+              select: { idRole: true },
+            },
+          },
+        });
+        if (!candidate) throw new NotFoundException('Utilisateur introuvable.');
+        if (candidate.etatCompte !== 'ACTIF' || !candidate.roles.length) {
+          throw new ConflictException('Le chef d’équipe doit disposer d’un compte actif avec le rôle AGENT_TERRAIN.');
+        }
+
+        const currentLeaders = memberships.filter(
+          (membership) => membership.fonction === 'CHEF_EQUIPE',
+        );
+        if (
+          currentLeaders.length === 1 &&
+          currentLeaders[0].idUtilisateur === dto.idUtilisateur
+        ) {
+          return { idEquipe: teamId, idUtilisateur: dto.idUtilisateur, fonction: 'CHEF_EQUIPE' };
+        }
+
+        const affectedIds = new Set([
+          dto.idUtilisateur,
+          ...currentLeaders.map((membership) => membership.idUtilisateur),
+        ]);
+        for (const idUtilisateur of affectedIds) {
+          await tx.appartenanceEquipe.updateMany({
+            where: {
+              idEquipe: teamId,
+              idUtilisateur,
+              dateDebut: { lte: now },
+              OR: [{ dateFin: null }, { dateFin: { gte: now } }],
+            },
+            data: { dateFin: now },
+          });
+        }
+
+        for (const previousLeader of currentLeaders) {
+          if (previousLeader.idUtilisateur === dto.idUtilisateur) continue;
+          await tx.appartenanceEquipe.create({
+            data: {
+              idEquipe: teamId,
+              idUtilisateur: previousLeader.idUtilisateur,
+              dateDebut: now,
+              dateFin: null,
+              fonction: 'MEMBRE',
+            },
+          });
+        }
+        await tx.appartenanceEquipe.create({
+          data: {
+            idEquipe: teamId,
+            idUtilisateur: dto.idUtilisateur,
+            dateDebut: now,
+            dateFin: null,
+            fonction: 'CHEF_EQUIPE',
+          },
+        });
+
+        await recordBusinessEvent(tx, {
+          actorId,
+          actionCode: 'CHEF_EQUIPE_DESIGNE',
+          entityType: 'APPARTENANCE',
+          entityId: dto.idUtilisateur,
+          metadata: { teamId },
+        });
+        return { idEquipe: teamId, idUtilisateur: dto.idUtilisateur, fonction: 'CHEF_EQUIPE' };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof ConflictException || error instanceof NotFoundException) throw error;
+      if (isPrismaCode(error, 'P2002') || isPrismaCode(error, 'P2034')) {
+        throw new ConflictException('La désignation du chef a rencontré un conflit concurrent.');
+      }
+      throw error;
+    }
   }
 
   async addMembership(teamId: string, dto: CreateTeamMembershipDto, authUserId: string) {
@@ -227,7 +395,7 @@ export class ReferentialsService {
             idUtilisateur: dto.idUtilisateur,
             dateDebut,
             dateFin: null,
-            fonction: dto.fonction.trim(),
+            fonction: 'MEMBRE',
           },
         });
         await recordBusinessEvent(tx, {
@@ -251,6 +419,23 @@ export class ReferentialsService {
   async endMembership(teamId: string, dto: EndTeamMembershipDto, authUserId: string) {
     const actorId = await this.actorId(authUserId);
     return this.prisma.$transaction(async (tx) => {
+      const membership = await tx.appartenanceEquipe.findFirst({
+        where: {
+          idEquipe: teamId,
+          idUtilisateur: dto.idUtilisateur,
+          dateDebut: new Date(dto.dateDebut),
+          dateFin: null,
+        },
+        select: { fonction: true },
+      });
+      if (!membership) throw new NotFoundException('Appartenance active introuvable.');
+      const team = await tx.equipe.findUnique({
+        where: { idEquipe: teamId },
+        select: { etatEquipe: true },
+      });
+      if (membership.fonction === 'CHEF_EQUIPE' && team?.etatEquipe === 'ACTIVE') {
+        throw new ConflictException('Désignez un nouveau chef avant de clôturer cette appartenance.');
+      }
       const result = await tx.appartenanceEquipe.updateMany({
         where: {
           idEquipe: teamId,

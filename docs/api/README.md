@@ -24,7 +24,7 @@ Supabase Auth gère les identités et les sessions. Les routes protégées reço
 | `RESPONSABLE_TRAITEMENT` | Constituer et piloter les dossiers de traitement. |
 | `GESTIONNAIRE_REFERENTIEL` | Gérer les types de déchets, les équipes, les appartenances et les compétences. |
 | `RESPONSABLE_AFFECTATION` | Affecter les contenus de dossier aux équipes et réaffecter une mission éligible. |
-| `AGENT_TERRAIN` | Consulter ses équipes, répondre aux affectations et réaliser les interventions. |
+| `AGENT_TERRAIN` | Consulter ses équipes et réaliser les interventions ; seul le chef de l’équipe peut accepter ou refuser ses affectations. |
 | `VERIFICATEUR_CLOTURE` | Vérifier indépendamment les comptes rendus et demander une reprise ou valider. |
 | `ADMINISTRATEUR_COMPTES` | Administrer les comptes et leurs attributions de rôles. |
 
@@ -205,3 +205,11 @@ La route `GET /reports/nearby` ne retourne que des signalements qualifiés. Elle
 Les preuves photo d’intervention sont retournées sous forme de métadonnées privées. Le chemin de stockage n’est jamais exposé ; un membre actif de l’équipe obtient séparément une URL signée de 60 secondes.
 
 Le centre de commandement retourne les signalements et les interventions actives dans des couches cartographiques distinctes. Les dossiers de traitement ne sont pas des marqueurs. Les statistiques agrègent les dates de création des signalements, dossiers, affectations et interventions. Les notifications sont dérivées du journal d’audit privé et filtrées en base selon les droits actuels.
+
+
+## Décision des affectations par le chef d’équipe
+
+- `POST /assignments/:idAffectation/response` reste accessible au rôle `AGENT_TERRAIN`, mais le service exige également une appartenance active dont `fonction = CHEF_EQUIPE` pour l’équipe affectée.
+- Les autres membres peuvent consulter les affectations et les détails de mission, démarrer une intervention acceptée et contribuer à son exécution selon les règles habituelles.
+- La désignation et le remplacement du chef sont gérés par `PATCH /referentials/teams/:teamId/leader`. Le candidat doit déjà être membre actif de l’équipe et posséder le rôle `AGENT_TERRAIN`.
+- La création d’équipe exige `idChefEquipe` et crée l’appartenance initiale `CHEF_EQUIPE` dans la même transaction.

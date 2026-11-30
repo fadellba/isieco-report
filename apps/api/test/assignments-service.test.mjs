@@ -200,6 +200,10 @@ test('creates an assignment using the direct dossier content identifier and team
       }),
     },
     equipe: { findUnique: async () => ({ idEquipe: teamId, etatEquipe: 'ACTIVE' }) },
+    appartenanceEquipe: { findFirst: async () => ({ idEquipe: teamId, idUtilisateur: actorId }) },
+    utilisateur: {
+      findUnique: async () => ({ etatCompte: 'ACTIF', roles: [{ idRole: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }] }),
+    },
     competenceEquipe: { findFirst: async () => ({ idCompetenceEquipe: skillId }) },
   };
   const prisma = basePrisma();
@@ -236,6 +240,10 @@ test('refuses to create an assignment when the team has no active competence', a
       }),
     },
     equipe: { findUnique: async () => ({ idEquipe: teamId, etatEquipe: 'ACTIVE' }) },
+    appartenanceEquipe: { findFirst: async () => ({ idEquipe: teamId, idUtilisateur: actorId }) },
+    utilisateur: {
+      findUnique: async () => ({ etatCompte: 'ACTIF', roles: [{ idRole: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }] }),
+    },
     competenceEquipe: { findFirst: async () => null },
   };
   const prisma = basePrisma();
@@ -286,3 +294,135 @@ test('filters pending contents by dossier when a dossier ID is supplied', async 
   assert.deepEqual(calls.findManyWhere, calls.countWhere);
 });
 
+
+
+test('ordinary team members cannot accept or refuse an assignment', async () => {
+  const calls = { leadershipWhere: null, responseUpdate: 0 };
+  const current = {
+    idAffectation: assignmentId,
+    idEquipe: teamId,
+    idContenuDossier: contentId,
+    dateFinAffectation: null,
+    etatAffectation: 'ACTIVE',
+    decisionEquipe: 'EN_ATTENTE',
+    observation: null,
+    contenuDossier: {
+      idDossier: dossierId,
+      etatContenuDossier: 'ACTIF',
+      dossier: { statutDossier: 'OUVERT' },
+    },
+  };
+  const tx = {
+    affectation: {
+      findUnique: async () => current,
+      updateMany: async () => { calls.responseUpdate += 1; return { count: 1 }; },
+    },
+    appartenanceEquipe: {
+      findFirst: async ({ where }) => {
+        calls.leadershipWhere = where;
+        return null;
+      },
+    },
+  };
+  const prisma = basePrisma();
+  prisma.$transaction = async (operation) => operation(tx);
+  const service = new AssignmentsService(prisma, storageStub);
+
+  await assert.rejects(
+    service.respondToAssignment(assignmentId, { decisionEquipe: 'ACCEPTEE' }, authId),
+    ForbiddenException,
+  );
+  assert.equal(calls.leadershipWhere.fonction, 'CHEF_EQUIPE');
+  assert.equal(calls.responseUpdate, 0);
+});
+
+test('the active team leader can accept an assignment', async () => {
+  const calls = { leadershipWhere: null, responseUpdate: null, contentUpdate: null, audit: 0 };
+  const current = {
+    idAffectation: assignmentId,
+    idEquipe: teamId,
+    idContenuDossier: contentId,
+    dateFinAffectation: null,
+    etatAffectation: 'ACTIVE',
+    decisionEquipe: 'EN_ATTENTE',
+    observation: null,
+    contenuDossier: {
+      idDossier: dossierId,
+      etatContenuDossier: 'ACTIF',
+      dossier: { statutDossier: 'OUVERT' },
+    },
+  };
+  const tx = {
+    $executeRaw: async () => { calls.audit += 1; return 1; },
+    affectation: {
+      findUnique: async () => current,
+      updateMany: async ({ where, data }) => {
+        calls.responseUpdate = { where, data };
+        return { count: 1 };
+      },
+      findUniqueOrThrow: async () => assignmentRow(),
+    },
+    appartenanceEquipe: {
+      findFirst: async ({ where }) => {
+        calls.leadershipWhere = where;
+        return { idEquipe: teamId };
+      },
+    },
+    contenuDossier: {
+      updateMany: async ({ where, data }) => {
+        calls.contentUpdate = { where, data };
+        return { count: 1 };
+      },
+    },
+  };
+  const prisma = basePrisma();
+  prisma.$transaction = async (operation) => operation(tx);
+  const result = await new AssignmentsService(prisma, storageStub).respondToAssignment(
+    assignmentId,
+    { decisionEquipe: 'ACCEPTEE' },
+    authId,
+  );
+
+  assert.equal(calls.leadershipWhere.fonction, 'CHEF_EQUIPE');
+  assert.equal(calls.responseUpdate.data.decisionEquipe, 'ACCEPTEE');
+  assert.equal(calls.contentUpdate.data.etatPriseEnCharge, 'EN_COURS');
+  assert.equal(calls.audit, 1);
+  assert.equal(result.idAffectation, assignmentId);
+});
+
+test('does not assign new work to an active team without a current chief', async () => {
+  let competenceLookup = false;
+  const tx = {
+    affectation: { findUnique: async () => null },
+    contenuDossier: {
+      findUnique: async () => ({
+        idContenuDossier: contentId,
+        idTypeDechet: typeId,
+        etatContenuDossier: 'ACTIF',
+        etatPriseEnCharge: 'EN_ATTENTE',
+        dossier: { statutDossier: 'OUVERT' },
+      }),
+    },
+    equipe: { findUnique: async () => ({ idEquipe: teamId, etatEquipe: 'ACTIVE' }) },
+    appartenanceEquipe: { findFirst: async () => null },
+    competenceEquipe: {
+      findFirst: async () => {
+        competenceLookup = true;
+        return { idCompetenceEquipe: skillId };
+      },
+    },
+  };
+  const prisma = basePrisma();
+  prisma.$transaction = async (operation) => operation(tx);
+  const service = new AssignmentsService(prisma, storageStub);
+
+  await assert.rejects(
+    service.createAssignment(
+      { idContenuDossier: contentId, idEquipe: teamId },
+      authId,
+      'assignment-key-0003',
+    ),
+    ConflictException,
+  );
+  assert.equal(competenceLookup, false);
+});

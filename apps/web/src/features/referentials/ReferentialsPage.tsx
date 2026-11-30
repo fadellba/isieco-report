@@ -104,8 +104,8 @@ export function ReferentialsPage() {
 
   const [teamName, setTeamName] = useState('');
   const [teamDescription, setTeamDescription] = useState('');
+  const [teamLeaderId, setTeamLeaderId] = useState('');
   const [memberIds, setMemberIds] = useState<Record<string, string>>({});
-  const [memberFunctions, setMemberFunctions] = useState<Record<string, string>>({});
   const [skillTypes, setSkillTypes] = useState<Record<string, string>>({});
   const [skillComments, setSkillComments] = useState<Record<string, string>>({});
 
@@ -230,6 +230,7 @@ export function ReferentialsPage() {
           body: JSON.stringify({
             nomEquipe: teamName.trim(),
             ...(teamDescription.trim() ? { description: teamDescription.trim() } : {}),
+            idChefEquipe: teamLeaderId,
             etatEquipe: 'ACTIVE',
           }),
         }),
@@ -238,6 +239,7 @@ export function ReferentialsPage() {
     if (created) {
       setTeamName('');
       setTeamDescription('');
+      setTeamLeaderId('');
       setShowTeamForm(false);
     }
   }
@@ -288,9 +290,8 @@ export function ReferentialsPage() {
   async function addMember(teamId: string, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const idUtilisateur = memberIds[teamId]?.trim() ?? '';
-    const fonction = memberFunctions[teamId]?.trim() ?? '';
-    if (!idUtilisateur || !fonction) {
-      setError('Identifiant utilisateur et fonction sont obligatoires.');
+    if (!idUtilisateur) {
+      setError('Sélectionnez un agent de terrain.');
       return;
     }
     const added = await execute(
@@ -298,14 +299,29 @@ export function ReferentialsPage() {
       () =>
         api.request('/referentials/teams/' + teamId + '/memberships', {
           method: 'POST',
-          body: JSON.stringify({ idUtilisateur, dateDebut: new Date().toISOString(), fonction }),
+          body: JSON.stringify({
+            idUtilisateur,
+            dateDebut: new Date().toISOString(),
+            fonction: 'MEMBRE',
+          }),
         }),
       'Membre ajouté à l’équipe.',
     );
-    if (added) {
-      setMemberIds((current) => ({ ...current, [teamId]: '' }));
-      setMemberFunctions((current) => ({ ...current, [teamId]: '' }));
-    }
+    if (added) setMemberIds((current) => ({ ...current, [teamId]: '' }));
+  }
+
+  async function appointTeamLeader(team: Team, member: TeamMember) {
+    const label = (member.utilisateur.prenom ? member.utilisateur.prenom + ' ' : '') + member.utilisateur.nom;
+    if (!window.confirm('Désigner ' + label + ' comme chef de l’équipe « ' + team.nomEquipe + ' » ?')) return;
+    await execute(
+      'team-leader-' + team.idEquipe,
+      () =>
+        api.request('/referentials/teams/' + team.idEquipe + '/leader', {
+          method: 'PATCH',
+          body: JSON.stringify({ idUtilisateur: member.idUtilisateur }),
+        }),
+      'Chef d’équipe désigné. L’ancien chef conserve son appartenance comme membre.',
+    );
   }
 
   async function removeMember(teamId: string, member: TeamMember) {
@@ -775,10 +791,10 @@ export function ReferentialsPage() {
             >
               <h3 className="font-extrabold text-ink-900">Nouvelle équipe</h3>
               <p className="mt-1 text-xs text-ink-500">
-                L’équipe sera créée avec l’état actif. Vous pourrez ensuite lui associer des membres
-                et des compétences.
+                Désignez obligatoirement un chef parmi les comptes actifs Agent de terrain.
+                Vous pourrez ensuite ajouter les autres membres et les compétences.
               </p>
-              <div className="mt-4 grid gap-3 md:grid-cols-[1fr_1.3fr_auto] md:items-end">
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
                 <label className={labelClass}>
                   Nom de l’équipe
                   <input
@@ -800,9 +816,22 @@ export function ReferentialsPage() {
                     placeholder="Zone ou spécialité principale"
                   />
                 </label>
-                <button type="submit" disabled={busy === 'team-create'} className={buttonClass}>
-                  {busy === 'team-create' ? 'Création…' : 'Créer l’équipe'}
-                </button>
+                <label className={labelClass}>
+                  Chef d’équipe
+                  <select required value={teamLeaderId} onChange={(event) => setTeamLeaderId(event.target.value)} className={inputClass}>
+                    <option value="">Sélectionner le chef</option>
+                    {agents.map((agent) => (
+                      <option key={agent.idUtilisateur} value={agent.idUtilisateur}>
+                        {(agent.prenom ? agent.prenom + ' ' : '') + agent.nom + ' · ' + agent.email}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex items-end">
+                  <button type="submit" disabled={busy === 'team-create' || !teamLeaderId} className={buttonClass}>
+                    {busy === 'team-create' ? 'Création…' : 'Créer l’équipe'}
+                  </button>
+                </div>
               </div>
             </form>
           ) : null}
@@ -952,6 +981,11 @@ export function ReferentialsPage() {
                           {currentTeamMembers.length}
                         </span>
                       </div>
+                      {statusActive && !currentTeamMembers.some((member) => member.fonction === 'CHEF_EQUIPE') ? (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                          Aucun chef n’est désigné pour cette équipe. Ajoutez un agent, puis utilisez « Nommer chef ».
+                        </div>
+                      ) : null}
                       {currentTeamMembers.map((member) => (
                         <div
                           key={member.idUtilisateur + member.dateDebut}
@@ -966,19 +1000,35 @@ export function ReferentialsPage() {
                               {member.utilisateur.email}
                             </p>
                             <p className="mt-1 text-[11px] text-ink-400">
-                              {member.fonction} · depuis le {dateLabel(member.dateDebut)}
+                              {member.fonction === 'CHEF_EQUIPE' ? 'Chef d’équipe' : 'Membre'} · depuis le {dateLabel(member.dateDebut)}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => void removeMember(team.idEquipe, member)}
-                            disabled={
-                              busy === 'member-remove-' + team.idEquipe + member.idUtilisateur
-                            }
-                            className={secondaryClass}
-                          >
-                            Clôturer
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {member.fonction === 'CHEF_EQUIPE' ? (
+                              <StatusBadge label="Chef d’équipe" tone="success" />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void appointTeamLeader(team, member)}
+                                disabled={busy === 'team-leader-' + team.idEquipe || !statusActive}
+                                className={secondaryClass}
+                              >
+                                Nommer chef
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void removeMember(team.idEquipe, member)}
+                              disabled={
+                                busy === 'member-remove-' + team.idEquipe + member.idUtilisateur ||
+                                (member.fonction === 'CHEF_EQUIPE' && statusActive)
+                              }
+                              title={member.fonction === 'CHEF_EQUIPE' && statusActive ? 'Désignez d’abord un autre chef.' : undefined}
+                              className={secondaryClass}
+                            >
+                              Clôturer
+                            </button>
+                          </div>
                         </div>
                       ))}
                       {!currentTeamMembers.length ? (
@@ -1045,22 +1095,9 @@ export function ReferentialsPage() {
                               ))}
                           </select>
                         </label>
-                        <label className={labelClass}>
-                          Fonction dans l’équipe
-                          <input
-                            required
-                            maxLength={150}
-                            value={memberFunctions[team.idEquipe] ?? ''}
-                            onChange={(event) =>
-                              setMemberFunctions((current) => ({
-                                ...current,
-                                [team.idEquipe]: event.target.value,
-                              }))
-                            }
-                            className={inputClass}
-                            placeholder="Agent de terrain"
-                          />
-                        </label>
+                        <p className="rounded-lg bg-white px-3 py-2 text-xs text-ink-500">
+                          Le nouvel agent est enregistré comme membre. Le chef est désigné séparément parmi les membres actuels.
+                        </p>
                         <button
                           type="submit"
                           disabled={busy === 'member-' + team.idEquipe || !statusActive}

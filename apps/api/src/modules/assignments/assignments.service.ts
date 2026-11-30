@@ -444,7 +444,7 @@ export class AssignmentsService {
       if (current.contenuDossier.etatContenuDossier !== 'ACTIF' || current.contenuDossier.dossier.statutDossier === 'CLOTURE') {
         throw new ConflictException('Le contenu ou le dossier n’est plus éligible à une réponse.');
       }
-      await this.requireCurrentTeamMembership(tx, actorId, current.idEquipe);
+      await this.requireCurrentTeamLeader(tx, actorId, current.idEquipe);
 
       const now = new Date();
       const accepted = dto.decisionEquipe === 'ACCEPTEE';
@@ -614,6 +614,37 @@ export class AssignmentsService {
     if (!team) throw new NotFoundException('Équipe introuvable.');
     if (team.etatEquipe !== 'ACTIVE') throw new ConflictException('Une équipe inactive ne peut recevoir de nouvelle affectation.');
 
+    const now = new Date();
+    const leader = await tx.appartenanceEquipe.findFirst({
+      where: {
+        idEquipe,
+        fonction: 'CHEF_EQUIPE',
+        dateDebut: { lte: now },
+        OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+      },
+      select: { idUtilisateur: true },
+    });
+    if (!leader) {
+      throw new ConflictException('L’équipe doit disposer d’un chef actif avant de recevoir une affectation.');
+    }
+    const leaderAccount = await tx.utilisateur.findUnique({
+      where: { idUtilisateur: leader.idUtilisateur },
+      select: {
+        etatCompte: true,
+        roles: {
+          where: {
+            dateDebut: { lte: now },
+            OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+            role: { codeRole: 'AGENT_TERRAIN' },
+          },
+          select: { idRole: true },
+        },
+      },
+    });
+    if (!leaderAccount || leaderAccount.etatCompte !== 'ACTIF' || !leaderAccount.roles.length) {
+      throw new ConflictException('Le chef d’équipe doit conserver un compte actif avec le rôle AGENT_TERRAIN.');
+    }
+
     const competence = await tx.competenceEquipe.findFirst({
       where: { idEquipe, idTypeDechet: content.idTypeDechet, actif: true },
       select: { idCompetenceEquipe: true },
@@ -622,18 +653,21 @@ export class AssignmentsService {
     return { idContenuDossier: content.idContenuDossier, idCompetenceEquipe: competence.idCompetenceEquipe };
   }
 
-  private async requireCurrentTeamMembership(tx: Transaction, actorId: string, idEquipe: string): Promise<void> {
+  private async requireCurrentTeamLeader(tx: Transaction, actorId: string, idEquipe: string): Promise<void> {
     const now = new Date();
-    const membership = await tx.appartenanceEquipe.findFirst({
+    const leadership = await tx.appartenanceEquipe.findFirst({
       where: {
         idUtilisateur: actorId,
         idEquipe,
+        fonction: 'CHEF_EQUIPE',
         dateDebut: { lte: now },
         OR: [{ dateFin: null }, { dateFin: { gte: now } }],
       },
       select: { idEquipe: true },
     });
-    if (!membership) throw new ForbiddenException('Une appartenance active à l’équipe est requise.');
+    if (!leadership) {
+      throw new ForbiddenException('Seul le chef actuel de cette équipe peut accepter ou refuser une affectation.');
+    }
   }
 
   private async createAssignmentRecord(

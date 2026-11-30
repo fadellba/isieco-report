@@ -111,13 +111,13 @@ test('adds an active account to a team without delegation or availability record
   await service.addMembership(teamId, {
     idUtilisateur: memberId,
     dateDebut: '2026-11-01T10:00:00.000Z',
-    fonction: 'Agent terrain',
+    fonction: 'MEMBRE',
   }, authId);
 
   assert.equal(created.idEquipe, teamId);
   assert.equal(created.idUtilisateur, memberId);
   assert.equal(created.dateFin, null);
-  assert.equal(created.fonction, 'Agent terrain');
+  assert.equal(created.fonction, 'MEMBRE');
   assert.equal(prisma.auditEvents[0].values[1], 'APPARTENANCE_EQUIPE_AJOUTEE');
   assert.equal(prisma.auditEvents[0].values[2], 'APPARTENANCE');
 });
@@ -190,4 +190,96 @@ test('lists only current memberships of active accounts in team referentials', a
     { dateFin: { gt: where.dateDebut.lte } },
   ]);
   assert.deepEqual(where.utilisateur, { etatCompte: 'ACTIF' });
+});
+
+
+test('creates a team and its designated active field agent as chef in one transaction', async () => {
+  const calls = { team: null, membership: null };
+  const prisma = basePrisma();
+  prisma.equipe = {
+    create: async ({ data }) => {
+      calls.team = data;
+      return { idEquipe: teamId, ...data };
+    },
+  };
+  prisma.appartenanceEquipe = {
+    create: async ({ data }) => {
+      calls.membership = data;
+      return data;
+    },
+  };
+
+  const result = await new ReferentialsService(prisma).createTeam({
+    nomEquipe: 'Équipe Nord',
+    description: 'Collecte secteur nord',
+    etatEquipe: 'ACTIVE',
+    idChefEquipe: memberId,
+  }, authId);
+
+  assert.equal(result.idEquipe, teamId);
+  assert.equal(calls.team.nomEquipe, 'Équipe Nord');
+  assert.equal(calls.membership.idEquipe, teamId);
+  assert.equal(calls.membership.idUtilisateur, memberId);
+  assert.equal(calls.membership.fonction, 'CHEF_EQUIPE');
+  assert.equal(calls.membership.dateFin, null);
+  assert.equal(prisma.auditEvents.length, 2);
+  assert.equal(prisma.auditEvents[0].values[1], 'EQUIPE_CREEE');
+  assert.equal(prisma.auditEvents[1].values[1], 'APPARTENANCE_EQUIPE_AJOUTEE');
+});
+
+test('replaces the team leader while preserving the previous leader as an ordinary member', async () => {
+  const previousLeaderId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const calls = { closed: [], created: [], isolation: null };
+  const prisma = basePrisma();
+  prisma.equipe = { findUnique: async () => ({ idEquipe: teamId }) };
+  prisma.appartenanceEquipe = {
+    findMany: async () => [
+      { idUtilisateur: previousLeaderId, dateDebut: new Date('2026-10-01T00:00:00.000Z'), fonction: 'CHEF_EQUIPE' },
+      { idUtilisateur: memberId, dateDebut: new Date('2026-10-02T00:00:00.000Z'), fonction: 'MEMBRE' },
+    ],
+    updateMany: async ({ where, data }) => {
+      calls.closed.push({ where, data });
+      return { count: 1 };
+    },
+    create: async ({ data }) => {
+      calls.created.push(data);
+      return data;
+    },
+  };
+  prisma.$transaction = async (operation, options) => {
+    calls.isolation = options.isolationLevel;
+    return operation(prisma);
+  };
+
+  const result = await new ReferentialsService(prisma).setTeamLeader(teamId, {
+    idUtilisateur: memberId,
+  }, authId);
+
+  assert.equal(result.idUtilisateur, memberId);
+  assert.equal(result.fonction, 'CHEF_EQUIPE');
+  assert.equal(calls.closed.length, 2);
+  assert.deepEqual(calls.created.map((row) => [row.idUtilisateur, row.fonction]), [
+    [previousLeaderId, 'MEMBRE'],
+    [memberId, 'CHEF_EQUIPE'],
+  ]);
+  assert.equal(calls.isolation, 'Serializable');
+  assert.equal(prisma.auditEvents[0].values[1], 'CHEF_EQUIPE_DESIGNE');
+});
+
+test('does not allow closing the active leader membership of an active team', async () => {
+  const prisma = basePrisma();
+  prisma.appartenanceEquipe = {
+    findFirst: async () => ({ fonction: 'CHEF_EQUIPE' }),
+    updateMany: async () => { throw new Error('must not close the leader'); },
+  };
+  prisma.equipe = { findUnique: async () => ({ etatEquipe: 'ACTIVE' }) };
+
+  await assert.rejects(
+    new ReferentialsService(prisma).endMembership(teamId, {
+      idUtilisateur: memberId,
+      dateDebut: '2026-11-01T10:00:00.000Z',
+      dateFin: '2026-11-30T18:00:00.000Z',
+    }, authId),
+    ConflictException,
+  );
 });
