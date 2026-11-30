@@ -61,7 +61,7 @@ export interface AssignmentBrief {
       quantiteEstimee: string | null;
       volumeEstime: string | null;
       remarque: string | null;
-      typeDechet: { codeType: string; libelle: string };
+      typeDechet: { idTypeDechet: string; codeType: string; libelle: string };
     }>;
     photos: Array<{
       idPhotoSignalement: string;
