@@ -130,6 +130,26 @@ test('agent assignment brief returns estimated content and signed source photos 
   assert.deepEqual(calls.signedPaths, ['reports/source/photo.jpg']);
 });
 
+test('agent assignment brief denies access when the requester is no longer an active team member', async () => {
+  let reportsQueried = false;
+  const prisma = basePrisma();
+  prisma.affectation = { findUnique: async () => assignmentRow() };
+  prisma.appartenanceEquipe = { findFirst: async () => null };
+  prisma.signalement = {
+    findMany: async () => {
+      reportsQueried = true;
+      return [];
+    },
+  };
+  const service = new AssignmentsService(prisma, storageStub);
+
+  await assert.rejects(
+    service.getAgentAssignmentBrief(assignmentId, authId),
+    ForbiddenException,
+  );
+  assert.equal(reportsQueried, false);
+});
+
 test('eligible teams are selected by active competence without availability dependencies', async () => {
   const prisma = basePrisma();
   prisma.equipe = {
