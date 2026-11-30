@@ -1044,6 +1044,12 @@ export function ReferentialsPage() {
                                 </option>
                               ))}
                           </select>
+                          {!agents.some((agent) => !currentTeamMembers.some((member) => member.idUtilisateur === agent.idUtilisateur)) ? (
+                            <p className="mt-1 text-[11px] leading-5 text-amber-800">
+                              Aucun agent terrain disponible : les agents déjà rattachés à cette équipe sont masqués.
+                              Créez un compte avec le rôle Agent de terrain ou clôturez une appartenance existante.
+                            </p>
+                          ) : null}
                         </label>
                         <label className={labelClass}>
                           Fonction dans l’équipe

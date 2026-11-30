@@ -13,7 +13,7 @@ Tous les comptes partagent par défaut le même mot de passe pour faciliter la n
 
 | Nom & Prénom | Rôle métier | Adresse e-mail | Téléphone |
 |---|---|---|---|
-| **Abdoulaye Faye** | **Super Administrateur Global** *(Tous les 8 rôles)* | `admin.global@isieco.sn` | +221 77 123 45 67 |
+| **Abdoulaye Faye** | **Super Administrateur Global** *(7 rôles hors Agent de terrain)* | `admin.global@isieco.sn` | +221 77 123 45 67 |
 | **Fatou Diallo** | **Citoyenne engagée** (`CITOYEN`) | `fatou.diallo@gmail.com` | +221 77 234 56 78 |
 | **Moussa Ba** | **Citoyen bénévole** (`CITOYEN`) | `moussa.ba@outlook.com` | +221 78 345 67 89 |
 | **Mariama Sow** | **Agent Qualification & Triage** | `mariama.sow@isieco.sn` | +221 76 456 78 90 |

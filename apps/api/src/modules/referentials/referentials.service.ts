@@ -91,14 +91,25 @@ export class ReferentialsService {
 
   async listAssignableAgents() {
     const now = new Date();
+    const activeRolePeriod = {
+      dateDebut: { lte: now },
+      OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+    };
     return this.prisma.utilisateur.findMany({
       where: {
         etatCompte: 'ACTIF',
         roles: {
           some: {
-            dateDebut: { lte: now },
-            OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+            ...activeRolePeriod,
             role: { codeRole: 'AGENT_TERRAIN' },
+          },
+        },
+        NOT: {
+          roles: {
+            some: {
+              ...activeRolePeriod,
+              role: { codeRole: 'ADMINISTRATEUR_COMPTES' },
+            },
           },
         },
       },
@@ -185,7 +196,8 @@ export class ReferentialsService {
 
   async addMembership(teamId: string, dto: CreateTeamMembershipDto, authUserId: string) {
     const actorId = await this.actorId(authUserId);
-    const dateDebut = dto.dateDebut ? new Date(dto.dateDebut) : new Date();
+    const now = new Date();
+    const dateDebut = dto.dateDebut ? new Date(dto.dateDebut) : now;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const [team, member] = await Promise.all([
@@ -197,11 +209,11 @@ export class ReferentialsService {
               etatCompte: true,
               roles: {
                 where: {
-                  dateDebut: { lte: new Date() },
-                  OR: [{ dateFin: null }, { dateFin: { gt: new Date() } }],
-                  role: { codeRole: 'AGENT_TERRAIN' },
+                  dateDebut: { lte: now },
+                  OR: [{ dateFin: null }, { dateFin: { gt: now } }],
+                  role: { codeRole: { in: ['AGENT_TERRAIN', 'ADMINISTRATEUR_COMPTES'] } },
                 },
-                select: { idRole: true },
+                select: { role: { select: { codeRole: true } } },
               },
             },
           }),
@@ -211,7 +223,14 @@ export class ReferentialsService {
         if (member.etatCompte !== 'ACTIF') {
           throw new ConflictException('Un compte inactif ne peut pas rejoindre une équipe.');
         }
-        if (!member.roles.length) {
+        const hasAccountAdministratorRole = member.roles.some(
+          ({ role }) => role.codeRole === 'ADMINISTRATEUR_COMPTES',
+        );
+        if (hasAccountAdministratorRole) {
+          throw new ConflictException('Un administrateur des comptes ne peut pas être rattaché comme agent de terrain.');
+        }
+        const hasFieldAgentRole = member.roles.some(({ role }) => role.codeRole === 'AGENT_TERRAIN');
+        if (!hasFieldAgentRole) {
           throw new ConflictException('Seul un compte disposant du rôle AGENT_TERRAIN peut rejoindre une équipe.');
         }
 

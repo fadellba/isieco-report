@@ -18,7 +18,10 @@ function basePrisma() {
         : {
             idUtilisateur: memberId,
             etatCompte: 'ACTIF',
-            roles: [{ idRole: '77777777-7777-4777-8777-777777777777' }],
+            roles: [{
+              idRole: '77777777-7777-4777-8777-777777777777',
+              role: { codeRole: 'AGENT_TERRAIN' },
+            }],
           },
     },
     auditEvents: [],
@@ -141,12 +144,49 @@ test('lists only active accounts with a current AGENT_TERRAIN role as assignable
     { dateFin: null },
     { dateFin: { gt: roleFilter.dateDebut.lte } },
   ]);
+  const administratorFilter = args.where.NOT.roles.some;
+  assert.deepEqual(administratorFilter.role, { codeRole: 'ADMINISTRATEUR_COMPTES' });
+  assert.ok(administratorFilter.dateDebut.lte instanceof Date);
+  assert.deepEqual(administratorFilter.OR, [
+    { dateFin: null },
+    { dateFin: { gt: administratorFilter.dateDebut.lte } },
+  ]);
   assert.deepEqual(args.select, {
     idUtilisateur: true,
     nom: true,
     prenom: true,
     email: true,
   });
+});
+
+test('rejects an account administrator even when it also has AGENT_TERRAIN', async () => {
+  const prisma = basePrisma();
+  prisma.utilisateur.findUnique = async ({ where }) => where.authUserId
+    ? { idUtilisateur: actorId, etatCompte: 'ACTIF' }
+    : {
+        idUtilisateur: memberId,
+        etatCompte: 'ACTIF',
+        roles: [
+          { role: { codeRole: 'AGENT_TERRAIN' } },
+          { role: { codeRole: 'ADMINISTRATEUR_COMPTES' } },
+        ],
+      };
+  prisma.equipe = { findUnique: async () => ({ idEquipe: teamId }) };
+  prisma.appartenanceEquipe = {
+    findFirst: async () => null,
+    create: async () => { throw new Error('An account administrator must never be added to a field team.'); },
+  };
+  const service = new ReferentialsService(prisma);
+
+  await assert.rejects(
+    service.addMembership(teamId, {
+      idUtilisateur: memberId,
+      dateDebut: '2026-11-01T10:00:00.000Z',
+      fonction: 'Agent terrain',
+    }, authId),
+    (error) => error instanceof ConflictException
+      && error.message.includes('administrateur des comptes'),
+  );
 });
 
 test('lists only current memberships of active accounts in team referentials', async () => {

@@ -71,8 +71,8 @@ export class ReferentialsController {
   }
 
   @Get('agents')
-  @ApiOperation({ summary: 'Liste les comptes actifs disposant du rôle AGENT_TERRAIN' })
-  @ApiOkResponse({ description: 'Comptes pouvant être rattachés à une équipe.' })
+  @ApiOperation({ summary: 'Liste les comptes actifs AGENT_TERRAIN qui ne sont pas administrateurs des comptes' })
+  @ApiOkResponse({ description: 'Comptes de terrain non administrateurs pouvant être rattachés à une équipe.' })
   listAssignableAgents() {
     return this.referentials.listAssignableAgents();
   }

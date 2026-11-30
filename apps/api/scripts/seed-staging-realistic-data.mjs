@@ -20,6 +20,7 @@ const ALL_FUNCTIONAL_ROLES = [
   'GESTIONNAIRE_REFERENTIEL',
   'ADMINISTRATEUR_COMPTES',
 ];
+const SUPERADMIN_ROLES = ALL_FUNCTIONAL_ROLES.filter((role) => role !== 'AGENT_TERRAIN');
 
 // Comptes d'utilisateurs réalistes
 const usersData = [
@@ -31,7 +32,7 @@ const usersData = [
     prenom: 'Abdoulaye',
     telephone: '+221 77 123 45 67',
     label: 'Directeur des Opérations & Superadmin',
-    roles: ALL_FUNCTIONAL_ROLES,
+    roles: SUPERADMIN_ROLES,
     isSuperadmin: true,
   },
   {
@@ -438,6 +439,20 @@ async function main() {
         const profileId = profileResult.rows[0].id_utilisateur;
         provisionedProfiles.set(userConfig.slug, profileId);
 
+        // The staging superadmin keeps administrative/demo access but is never a field agent.
+        if (userConfig.isSuperadmin) {
+          await db.query(
+            `UPDATE public.utilisateur_role ur
+                SET date_fin = CURRENT_TIMESTAMP
+               FROM public.role r
+              WHERE ur.id_role = r.id_role
+                AND ur.id_utilisateur = $1::uuid
+                AND r.code_role = 'AGENT_TERRAIN'
+                AND ur.date_fin IS NULL`,
+            [profileId],
+          );
+        }
+
         // Attribution des rôles
         for (const roleCode of userConfig.roles) {
           const roleRow = await db.query('SELECT id_role FROM public.role WHERE code_role = $1', [roleCode]);
@@ -489,20 +504,41 @@ async function main() {
           }
         }
 
-        // Affecter les agents de terrain à l'équipe
-        for (const memberId of [terrainAgentId, superadminId]) {
-          if (memberId) {
-            await db.query(
-              `INSERT INTO public.appartenance_equipe (id_utilisateur, id_equipe, date_debut, fonction)
-               SELECT $1::uuid, $2::uuid, CURRENT_TIMESTAMP, 'Agent d''intervention'
-               WHERE NOT EXISTS (
-                 SELECT 1 FROM public.appartenance_equipe
-                  WHERE id_utilisateur = $1::uuid AND id_equipe = $2::uuid AND date_fin IS NULL
-               )`,
-              [memberId, teamId],
-            );
-          }
-        }
+      }
+
+      // The realistic field agent belongs to the primary team only, leaving other teams
+      // available for later back-office assignment. Close stale fixture memberships.
+      const seededTeamIds = Array.from(teamMap.values());
+      const primaryTeamId = seededTeamIds[0];
+      if (superadminId) {
+        await db.query(
+          `UPDATE public.appartenance_equipe
+              SET date_fin = CURRENT_TIMESTAMP
+            WHERE id_utilisateur = $1::uuid
+              AND id_equipe = ANY($2::uuid[])
+              AND date_fin IS NULL`,
+          [superadminId, seededTeamIds],
+        );
+      }
+      if (terrainAgentId && primaryTeamId) {
+        await db.query(
+          `UPDATE public.appartenance_equipe
+              SET date_fin = CURRENT_TIMESTAMP
+            WHERE id_utilisateur = $1::uuid
+              AND id_equipe = ANY($2::uuid[])
+              AND id_equipe <> $3::uuid
+              AND date_fin IS NULL`,
+          [terrainAgentId, seededTeamIds, primaryTeamId],
+        );
+        await db.query(
+          `INSERT INTO public.appartenance_equipe (id_utilisateur, id_equipe, date_debut, fonction)
+           SELECT $1::uuid, $2::uuid, CURRENT_TIMESTAMP, 'Agent d''intervention'
+           WHERE NOT EXISTS (
+             SELECT 1 FROM public.appartenance_equipe
+              WHERE id_utilisateur = $1::uuid AND id_equipe = $2::uuid AND date_fin IS NULL
+           )`,
+          [terrainAgentId, primaryTeamId],
+        );
       }
 
       console.log('5. Pré-téléchargement des images réelles depuis le web...');
@@ -534,8 +570,6 @@ async function main() {
       const treatmentManagerId = provisionedProfiles.get('responsable-traitement');
       const assignmentManagerId = provisionedProfiles.get('responsable-affectation');
       const verifierId = provisionedProfiles.get('verificateur-cloture');
-      const primaryTeamId = Array.from(teamMap.values())[0];
-
       const oneYearMs = 365 * 24 * 60 * 60 * 1000;
       const now = new Date();
 
