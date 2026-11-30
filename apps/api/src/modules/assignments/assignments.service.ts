@@ -300,7 +300,7 @@ export class AssignmentsService {
             volumeEstime: true,
             remarque: true,
             typeDechet: {
-              select: { codeType: true, libelle: true },
+              select: { idTypeDechet: true, codeType: true, libelle: true },
             },
           },
         },
