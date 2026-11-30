@@ -30,7 +30,7 @@ import { Roles } from '../../auth/roles.decorator.js';
 import { RolesGuard } from '../../auth/roles.guard.js';
 import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard.js';
 import { AssignmentsService } from './assignments.service.js';
-import { AssignmentListResponseDto, AssignmentResponseDto, EligibleTeamResponseDto, PendingAssignmentContentListResponseDto } from './dto/assignment-response.dto.js';
+import { AssignmentBriefResponseDto, AssignmentListResponseDto, AssignmentResponseDto, EligibleTeamResponseDto, PendingAssignmentContentListResponseDto } from './dto/assignment-response.dto.js';
 import { CreateAssignmentDto } from './dto/create-assignment.dto.js';
 import { ListAssignmentsQueryDto } from './dto/list-assignments-query.dto.js';
 import { ReassignAssignmentDto } from './dto/reassign-assignment.dto.js';
@@ -88,6 +88,23 @@ export class AssignmentsController {
     @CurrentAuthUser() user: User,
   ) {
     return this.assignments.listTeamAssignments(idEquipe, user.id);
+  }
+
+  @Get(':idAffectation/brief')
+  @Roles('AGENT_TERRAIN')
+  @ApiOperation({
+    summary: 'Consulte les informations du signalement lié à une affectation',
+    description: 'Réservé aux membres actifs de l’équipe affectée. Les photos sont fournies par URL temporaire et ne sont jamais exposées publiquement.',
+  })
+  @ApiParam({ name: 'idAffectation', format: 'uuid' })
+  @ApiOkResponse({ type: AssignmentBriefResponseDto })
+  @ApiForbiddenResponse({ description: 'Rôle AGENT_TERRAIN et appartenance active à l’équipe affectée requis.' })
+  @ApiNotFoundResponse({ description: 'Affectation introuvable.' })
+  getAgentBrief(
+    @Param('idAffectation', ParseUUIDPipe) idAffectation: string,
+    @CurrentAuthUser() user: User,
+  ) {
+    return this.assignments.getAgentAssignmentBrief(idAffectation, user.id);
   }
 
   @Post()
