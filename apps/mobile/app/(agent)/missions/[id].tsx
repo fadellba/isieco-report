@@ -193,6 +193,7 @@ export default function AgentMissionDetailScreen() {
     if (!id || !teamId) {
       setError('La référence de cette mission est incomplète.');
       setLoading(false);
+      setBriefLoading(false);
       return;
     }
     setLoading(true);
