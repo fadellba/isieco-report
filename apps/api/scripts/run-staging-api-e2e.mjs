@@ -228,6 +228,7 @@ async function ensureTeamAndMembership(tokens, wasteTypeId, terrainProfileId) {
 
   let team = teamList.find((candidate) =>
     candidate.etatEquipe === 'ACTIVE' &&
+    candidate.nomEquipe.startsWith('E2E workflow staging') &&
     Array.isArray(candidate.competences) &&
     candidate.competences.some((skill) => skill.actif && skill.idTypeDechet === wasteTypeId),
   );
@@ -238,6 +239,7 @@ async function ensureTeamAndMembership(tokens, wasteTypeId, terrainProfileId) {
       body: {
         nomEquipe: ('E2E workflow staging ' + RUN_ID + '-' + RUN_ATTEMPT).slice(0, 150),
         description: 'Équipe technique créée par le parcours E2E staging.',
+        idChefEquipe: terrainProfileId,
         etatEquipe: 'ACTIVE',
       },
     }), 'Create E2E team');
@@ -262,15 +264,26 @@ async function ensureTeamAndMembership(tokens, wasteTypeId, terrainProfileId) {
       body: {
         idUtilisateur: terrainProfileId,
         dateDebut: new Date(Date.now() - 60_000).toISOString(),
-        fonction: 'Agent terrain E2E',
+        fonction: 'MEMBRE',
       },
     }), 'Add E2E field agent to team');
   }
 
-  const verifiedTeams = expectSuccess(await api(terrainToken, '/interventions/my-teams'), 'Verify agent team membership');
+  let verifiedTeams = expectSuccess(await api(terrainToken, '/interventions/my-teams'), 'Verify agent team membership');
   assert.ok(
     verifiedTeams.some((item) => item.idEquipe === team.idEquipe),
     'The E2E field agent must be an active member of the selected team.',
+  );
+
+  expectSuccess(await api(managerToken, '/referentials/teams/' + team.idEquipe + '/leader', {
+    method: 'PATCH',
+    body: { idUtilisateur: terrainProfileId },
+  }), 'Designate E2E field agent as team leader');
+  verifiedTeams = expectSuccess(await api(terrainToken, '/interventions/my-teams'), 'Verify E2E team leadership');
+  assert.equal(
+    verifiedTeams.find((item) => item.idEquipe === team.idEquipe)?.fonction,
+    'CHEF_EQUIPE',
+    'The E2E field agent must be the active leader of the selected team.',
   );
 
   const eligibleTeams = expectSuccess(

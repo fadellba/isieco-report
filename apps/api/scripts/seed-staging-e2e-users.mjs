@@ -312,7 +312,7 @@ async function main() {
             const teamId = teamResult.rows[0].id_equipe;
             await profileDb.query(
               `INSERT INTO public.appartenance_equipe (id_utilisateur, id_equipe, date_debut, fonction)
-               SELECT $1::uuid, $2::uuid, CURRENT_TIMESTAMP, 'Agent d''intervention E2E'
+               SELECT $1::uuid, $2::uuid, CURRENT_TIMESTAMP, 'MEMBRE'
                WHERE NOT EXISTS (
                  SELECT 1
                    FROM public.appartenance_equipe
