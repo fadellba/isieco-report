@@ -20,6 +20,7 @@ const ALL_FUNCTIONAL_ROLES = [
   'GESTIONNAIRE_REFERENTIEL',
   'ADMINISTRATEUR_COMPTES',
 ];
+const SUPERADMIN_ROLES = ALL_FUNCTIONAL_ROLES.filter((role) => role !== 'AGENT_TERRAIN');
 
 const accounts = [
   { slug: 'citoyen', email: 'e2e.citoyen@staging.isieco.test', label: 'Citoyen', roles: ['CITOYEN'] },
@@ -35,7 +36,7 @@ const accounts = [
     slug: 'superadmin',
     email: 'e2e.superadmin@staging.isieco.test',
     label: 'Super Administrateur Global',
-    roles: ALL_FUNCTIONAL_ROLES,
+    roles: SUPERADMIN_ROLES,
     isSuperadmin: true,
   },
 ];
@@ -303,7 +304,18 @@ async function main() {
           );
         }
 
-        // For AGENT_TERRAIN or SUPERADMIN, ensure active membership in a staging intervention team
+        // Super-administrators are never field-team members.
+        if (account.isSuperadmin) {
+          await profileDb.query(
+            `UPDATE public.appartenance_equipe
+                SET date_fin = CURRENT_TIMESTAMP
+              WHERE id_utilisateur = $1::uuid
+                AND date_fin IS NULL`,
+            [userProfileId],
+          );
+        }
+
+        // Ensure real AGENT_TERRAIN test accounts have one active staging-team membership.
         if (account.roles.includes('AGENT_TERRAIN')) {
           const teamResult = await profileDb.query(
             `SELECT id_equipe FROM public.equipe WHERE etat_equipe = 'ACTIF' LIMIT 1`,
