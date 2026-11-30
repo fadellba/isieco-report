@@ -37,6 +37,42 @@ export interface TeamAssignment {
   };
 }
 
+export interface AssignmentBrief {
+  idAffectation: string;
+  dossier: {
+    referenceDossier: string;
+    descriptionSynthese: string;
+    priorite: string;
+  };
+  contenuDossier: {
+    idTypeDechet: string;
+    quantiteEstimee: string | null;
+    uniteQuantite: string | null;
+    volumeEstime: string | null;
+    remarque: string | null;
+    typeDechet: { idTypeDechet: string; codeType: string; libelle: string };
+  };
+  signalements: Array<{
+    idSignalement: string;
+    dateConstat: string | null;
+    dateSoumission: string | null;
+    description: string | null;
+    contenus: Array<{
+      quantiteEstimee: string | null;
+      volumeEstime: string | null;
+      remarque: string | null;
+      typeDechet: { idTypeDechet: string; codeType: string; libelle: string };
+    }>;
+    photos: Array<{
+      idPhotoSignalement: string;
+      description: string | null;
+      dateAjout: string;
+      signedUrl: string;
+      expiresInSeconds: number;
+    }>;
+  }>;
+}
+
 export interface TeamInterventionPhoto {
   idPhotoIntervention: string;
   contextePhoto: string;
@@ -101,6 +137,12 @@ export async function listMyTeams(): Promise<AgentTeam[]> {
 
 export async function listTeamAssignments(teamId: string): Promise<TeamAssignment[]> {
   return api.request<TeamAssignment[]>('/assignments/team/' + encodeURIComponent(teamId));
+}
+
+export async function getAgentAssignmentBrief(assignmentId: string): Promise<AssignmentBrief> {
+  return api.request<AssignmentBrief>(
+    '/assignments/' + encodeURIComponent(assignmentId) + '/brief',
+  );
 }
 
 export async function listTeamInterventions(teamId: string): Promise<TeamIntervention[]> {

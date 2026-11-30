@@ -9,6 +9,7 @@ import {
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { recordBusinessEvent } from '../../infrastructure/audit/business-audit.js';
+import { SupabaseStorageService } from '../../infrastructure/storage/supabase-storage.service.js';
 import type { CreateAssignmentDto } from './dto/create-assignment.dto.js';
 import type { ListAssignmentsQueryDto } from './dto/list-assignments-query.dto.js';
 import type { ReassignAssignmentDto } from './dto/reassign-assignment.dto.js';
@@ -63,7 +64,10 @@ function isPrismaCode(error: unknown, code: string): boolean {
 
 @Injectable()
 export class AssignmentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: SupabaseStorageService,
+  ) {}
 
   private async actorId(authUserId: string): Promise<string> {
     const actor = await this.prisma.utilisateur.findUnique({
@@ -218,6 +222,142 @@ export class AssignmentsService {
       select: assignmentDetailSelect,
     });
     return rows.map((row) => this.shapeAssignment(row));
+  }
+
+  async getAgentAssignmentBrief(idAffectation: string, authUserId: string) {
+    const actorId = await this.actorId(authUserId);
+    const assignment = await this.prisma.affectation.findUnique({
+      where: { idAffectation },
+      select: {
+        idAffectation: true,
+        idEquipe: true,
+        dateFinAffectation: true,
+        etatAffectation: true,
+        contenuDossier: {
+          select: {
+            idDossier: true,
+            idTypeDechet: true,
+            quantiteEstimee: true,
+            uniteQuantite: true,
+            volumeEstime: true,
+            remarque: true,
+            typeDechet: {
+              select: { idTypeDechet: true, codeType: true, libelle: true },
+            },
+            dossier: {
+              select: {
+                referenceDossier: true,
+                descriptionSynthese: true,
+                priorite: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!assignment) throw new NotFoundException('Affectation introuvable.');
+    if (assignment.dateFinAffectation || assignment.etatAffectation !== 'ACTIVE') {
+      throw new ConflictException('Cette affectation n’est plus active.');
+    }
+
+    const now = new Date();
+    const membership = await this.prisma.appartenanceEquipe.findFirst({
+      where: {
+        idEquipe: assignment.idEquipe,
+        idUtilisateur: actorId,
+        dateDebut: { lte: now },
+        OR: [{ dateFin: null }, { dateFin: { gte: now } }],
+      },
+      select: { idEquipe: true },
+    });
+    if (!membership) {
+      throw new ForbiddenException('Une appartenance active à l’équipe affectée est requise.');
+    }
+
+    const reports = await this.prisma.signalement.findMany({
+      where: {
+        idDossier: assignment.contenuDossier.idDossier,
+        contenus: {
+          some: {
+            idTypeDechet: assignment.contenuDossier.idTypeDechet,
+            etatQualification: 'RETENU',
+          },
+        },
+      },
+      orderBy: [{ dateSoumission: 'asc' }, { idSignalement: 'asc' }],
+      select: {
+        idSignalement: true,
+        dateConstat: true,
+        dateSoumission: true,
+        description: true,
+        contenus: {
+          where: {
+            idTypeDechet: assignment.contenuDossier.idTypeDechet,
+            etatQualification: 'RETENU',
+          },
+          select: {
+            quantiteEstimee: true,
+            volumeEstime: true,
+            remarque: true,
+            typeDechet: {
+              select: { idTypeDechet: true, codeType: true, libelle: true },
+            },
+          },
+        },
+        photos: {
+          where: {
+            dateExpiration: { gt: now },
+            OR: [{ mediaPurgeAt: null }, { mediaPurgeAt: { gt: now } }],
+          },
+          orderBy: { dateAjout: 'asc' },
+          select: {
+            idPhotoSignalement: true,
+            referencePhoto: true,
+            description: true,
+            dateAjout: true,
+          },
+        },
+      },
+    });
+
+    return {
+      idAffectation: assignment.idAffectation,
+      dossier: {
+        referenceDossier: assignment.contenuDossier.dossier.referenceDossier,
+        descriptionSynthese: assignment.contenuDossier.dossier.descriptionSynthese,
+        priorite: assignment.contenuDossier.dossier.priorite,
+      },
+      contenuDossier: {
+        idTypeDechet: assignment.contenuDossier.idTypeDechet,
+        quantiteEstimee: assignment.contenuDossier.quantiteEstimee?.toString() ?? null,
+        uniteQuantite: assignment.contenuDossier.uniteQuantite,
+        volumeEstime: assignment.contenuDossier.volumeEstime?.toString() ?? null,
+        remarque: assignment.contenuDossier.remarque,
+        typeDechet: assignment.contenuDossier.typeDechet,
+      },
+      signalements: await Promise.all(reports.map(async (report) => ({
+        idSignalement: report.idSignalement,
+        dateConstat: report.dateConstat,
+        dateSoumission: report.dateSoumission,
+        description: report.description,
+        contenus: report.contenus.map((item) => ({
+          quantiteEstimee: item.quantiteEstimee?.toString() ?? null,
+          volumeEstime: item.volumeEstime?.toString() ?? null,
+          remarque: item.remarque,
+          typeDechet: item.typeDechet,
+        })),
+        photos: await Promise.all(report.photos.map(async (photo) => {
+          const signed = await this.storage.createSignedUrl(photo.referencePhoto);
+          return {
+            idPhotoSignalement: photo.idPhotoSignalement,
+            description: photo.description,
+            dateAjout: photo.dateAjout,
+            signedUrl: signed.signedUrl,
+            expiresInSeconds: signed.expiresInSeconds,
+          };
+        })),
+      }))),
+    };
   }
 
   async createAssignment(dto: CreateAssignmentDto, authUserId: string, idempotencyKey: string) {

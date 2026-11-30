@@ -11,6 +11,7 @@ const teamId = '55555555-5555-4555-8555-555555555555';
 const contentId = '66666666-6666-4666-8666-666666666666';
 const skillId = '77777777-7777-4777-8777-777777777777';
 const assignmentId = '88888888-8888-4888-8888-888888888888';
+const storageStub = { createSignedUrl: async (path) => ({ signedUrl: `https://signed.test/${path}`, expiresInSeconds: 60 }) };
 
 function assignmentRow() {
   return {
@@ -50,6 +51,105 @@ function basePrisma() {
   };
 }
 
+test('agent assignment brief returns estimated content and signed source photos only to active team members', async () => {
+  const now = new Date();
+  const calls = { reportWhere: null, membershipWhere: null, signedPaths: [] };
+  const prisma = basePrisma();
+  prisma.affectation = {
+    findUnique: async ({ where }) => {
+      assert.equal(where.idAffectation, assignmentId);
+      return {
+        idAffectation: assignmentId,
+        idEquipe: teamId,
+        dateFinAffectation: null,
+        etatAffectation: 'ACTIVE',
+        contenuDossier: {
+          idDossier: dossierId,
+          idTypeDechet: typeId,
+          quantiteEstimee: '125.500',
+          uniteQuantite: null,
+          volumeEstime: '2.750',
+          remarque: 'Déchets regroupés en sacs.',
+          typeDechet: { idTypeDechet: typeId, codeType: 'PLASTIQUE', libelle: 'Plastique' },
+          dossier: {
+            referenceDossier: 'DOS-001',
+            descriptionSynthese: 'Dépôt de déchets près du marché.',
+            priorite: 'HAUTE',
+          },
+        },
+      };
+    },
+  };
+  prisma.appartenanceEquipe = {
+    findFirst: async ({ where }) => {
+      calls.membershipWhere = where;
+      return { idEquipe: teamId };
+    },
+  };
+  prisma.signalement = {
+    findMany: async ({ where }) => {
+      calls.reportWhere = where;
+      return [{
+        idSignalement: '99999999-9999-4999-8999-999999999999',
+        dateConstat: now,
+        dateSoumission: now,
+        description: 'Des sacs et emballages sont visibles.',
+        contenus: [{
+          quantiteEstimee: '125.500',
+          volumeEstime: '2.750',
+          remarque: 'Principalement des bouteilles.',
+          typeDechet: { idTypeDechet: typeId, codeType: 'PLASTIQUE', libelle: 'Plastique' },
+        }],
+        photos: [{
+          idPhotoSignalement: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          referencePhoto: 'reports/source/photo.jpg',
+          description: 'Vue générale',
+          dateAjout: now,
+        }],
+      }];
+    },
+  };
+  const storage = {
+    createSignedUrl: async (path) => {
+      calls.signedPaths.push(path);
+      return { signedUrl: 'https://signed.test/photo.jpg', expiresInSeconds: 60 };
+    },
+  };
+  const service = new AssignmentsService(prisma, storage);
+  const brief = await service.getAgentAssignmentBrief(assignmentId, authId);
+
+  assert.equal(calls.membershipWhere.idEquipe, teamId);
+  assert.equal(calls.reportWhere.idDossier, dossierId);
+  assert.deepEqual(calls.reportWhere.contenus, {
+    some: { idTypeDechet: typeId, etatQualification: 'RETENU' },
+  });
+  assert.equal(brief.contenuDossier.quantiteEstimee, '125.500');
+  assert.equal(brief.contenuDossier.volumeEstime, '2.750');
+  assert.equal(brief.signalements[0].description, 'Des sacs et emballages sont visibles.');
+  assert.equal(brief.signalements[0].photos[0].signedUrl, 'https://signed.test/photo.jpg');
+  assert.deepEqual(calls.signedPaths, ['reports/source/photo.jpg']);
+});
+
+test('agent assignment brief denies access when the requester is no longer an active team member', async () => {
+  let reportsQueried = false;
+  const prisma = basePrisma();
+  prisma.affectation = { findUnique: async () => assignmentRow() };
+  prisma.appartenanceEquipe = { findFirst: async () => null };
+  prisma.signalement = {
+    findMany: async () => {
+      reportsQueried = true;
+      return [];
+    },
+  };
+  const service = new AssignmentsService(prisma, storageStub);
+
+  await assert.rejects(
+    service.getAgentAssignmentBrief(assignmentId, authId),
+    ForbiddenException,
+  );
+  assert.equal(reportsQueried, false);
+});
+
 test('eligible teams are selected by active competence without availability dependencies', async () => {
   const prisma = basePrisma();
   prisma.equipe = {
@@ -68,7 +168,7 @@ test('eligible teams are selected by active competence without availability depe
       }];
     },
   };
-  const service = new AssignmentsService(prisma);
+  const service = new AssignmentsService(prisma, storageStub);
   const teams = await service.listEligibleTeams(typeId);
 
   assert.equal(teams.length, 1);
@@ -107,7 +207,7 @@ test('creates an assignment using the direct dossier content identifier and team
     calls.isolation = options.isolationLevel;
     return operation(tx);
   };
-  const service = new AssignmentsService(prisma);
+  const service = new AssignmentsService(prisma, storageStub);
 
   const result = await service.createAssignment({
     idContenuDossier: contentId,
@@ -140,7 +240,7 @@ test('refuses to create an assignment when the team has no active competence', a
   };
   const prisma = basePrisma();
   prisma.$transaction = async (operation) => operation(tx);
-  const service = new AssignmentsService(prisma);
+  const service = new AssignmentsService(prisma, storageStub);
 
   await assert.rejects(
     service.createAssignment({ idContenuDossier: contentId, idEquipe: teamId }, authId, 'assignment-key-0002'),
@@ -152,7 +252,7 @@ test('only an active team member can view the team assignment queue', async () =
   const prisma = basePrisma();
   prisma.equipe = { findUnique: async () => ({ idEquipe: teamId }) };
   prisma.appartenanceEquipe = { findFirst: async () => null };
-  const service = new AssignmentsService(prisma);
+  const service = new AssignmentsService(prisma, storageStub);
 
   await assert.rejects(service.listTeamAssignments(teamId, authId), ForbiddenException);
 });
@@ -172,7 +272,7 @@ test('filters pending contents by dossier when a dossier ID is supplied', async 
   };
   prisma.$transaction = async (operations) => Promise.all(operations);
 
-  const service = new AssignmentsService(prisma);
+  const service = new AssignmentsService(prisma, storageStub);
   const result = await service.listPendingContents({ idDossier: dossierId, page: 1, pageSize: 20 });
 
   assert.equal(result.total, 1);

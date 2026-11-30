@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import {
   getAgentProfile,
+  getAgentAssignmentBrief,
   getInterventionPhotoUrl,
   listMyTeams,
   listTeamAssignments,
@@ -24,6 +25,7 @@ import {
   submitIntervention,
   uploadInterventionPhoto,
   type AgentTeam,
+  type AssignmentBrief,
   type MobileAgentProfile,
   type TeamAssignment,
   type TeamIntervention,
@@ -45,6 +47,15 @@ const secondaryButton =
   'rounded-2xl border border-line-strong bg-white px-4 py-3.5 disabled:opacity-50';
 
 type LoadedInterventionPhoto = TeamInterventionPhoto & { signedUrl: string };
+
+function estimateLabel(value: string | null, unit: string | null = null): string {
+  if (value === null) return 'Non renseignée';
+  const parsed = Number(value);
+  const formatted = Number.isFinite(parsed)
+    ? parsed.toLocaleString('fr-FR', { maximumFractionDigits: 3 })
+    : value;
+  return unit ? `${formatted} ${unit}` : `${formatted} (unité non renseignée)`;
+}
 
 function latestFor(id: string, items: TeamIntervention[]): TeamIntervention | undefined {
   return items
@@ -147,6 +158,9 @@ export default function AgentMissionDetailScreen() {
   const [profile, setProfile] = useState<MobileAgentProfile | null>(null);
   const [teams, setTeams] = useState<AgentTeam[]>([]);
   const [assignment, setAssignment] = useState<TeamAssignment | null>(null);
+  const [brief, setBrief] = useState<AssignmentBrief | null>(null);
+  const [briefLoading, setBriefLoading] = useState(true);
+  const [briefError, setBriefError] = useState<string | null>(null);
   const [intervention, setIntervention] = useState<TeamIntervention>();
   const [proofPhotos, setProofPhotos] = useState<LoadedInterventionPhoto[]>([]);
   const [refusalReason, setRefusalReason] = useState('');
@@ -179,10 +193,14 @@ export default function AgentMissionDetailScreen() {
     if (!id || !teamId) {
       setError('La référence de cette mission est incomplète.');
       setLoading(false);
+      setBriefLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
+    setBrief(null);
+    setBriefLoading(true);
+    setBriefError(null);
     try {
       const [agent, memberships] = await Promise.all([getAgentProfile(), listMyTeams()]);
       if (!agent.roles.some((role) => role.code === 'AGENT_TERRAIN')) {
@@ -200,6 +218,18 @@ export default function AgentMissionDetailScreen() {
       setProfile(agent);
       setTeams(memberships);
       setAssignment(selected);
+      try {
+        const details = await getAgentAssignmentBrief(id);
+        setBrief(details);
+        setBriefError(null);
+      } catch (briefReason) {
+        setBrief(null);
+        setBriefError(
+          briefReason instanceof Error
+            ? briefReason.message
+            : 'Impossible de charger les informations du signalement.',
+        );
+      }
       const currentIntervention = latestFor(id, interventions);
       setIntervention(currentIntervention);
       if (currentIntervention?.photos.length) {
@@ -224,11 +254,14 @@ export default function AgentMissionDetailScreen() {
       }
     } catch (reason) {
       setAssignment(null);
+      setBrief(null);
+      setBriefError(reason instanceof Error ? reason.message : 'Impossible de charger les informations du signalement.');
       setIntervention(undefined);
       setProofPhotos([]);
       setError(reason instanceof Error ? reason.message : 'Impossible de charger la mission.');
     } finally {
       setLoading(false);
+      setBriefLoading(false);
     }
   }, [id, teamId]);
 
@@ -238,6 +271,10 @@ export default function AgentMissionDetailScreen() {
 
   async function respond(decision: 'ACCEPTEE' | 'REFUSEE') {
     if (!assignment) return;
+    if (briefLoading || !brief) {
+      setBriefError('Les informations du signalement ne sont pas disponibles. Actualisez la mission avant de répondre.');
+      return;
+    }
     if (decision === 'REFUSEE' && refusalReason.trim().length < 5) {
       setError('Un motif d’au moins 5 caractères est obligatoire pour refuser une mission.');
       return;
@@ -506,6 +543,127 @@ export default function AgentMissionDetailScreen() {
           </View>
         )}
 
+        {/* Report context required before the team can respond */}
+        <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
+          <Text className="text-sm font-extrabold text-ink-900">Informations avant décision</Text>
+          {briefLoading ? (
+            <View className="mt-4 flex-row items-center gap-2">
+              <ActivityIndicator color="#174C3D" size="small" />
+              <Text className="text-xs text-ink-500">Chargement du signalement...</Text>
+            </View>
+          ) : briefError ? (
+            <View className="mt-3">
+              <FeedbackBanner tone="error" message={briefError} />
+              <TouchableOpacity
+                onPress={() => void load()}
+                className="mt-3 rounded-xl border border-line-strong bg-white px-4 py-3"
+              >
+                <Text className="text-center text-xs font-bold text-brand-forest">Réessayer</Text>
+              </TouchableOpacity>
+            </View>
+          ) : brief ? (
+            <>
+              <Text className="mt-2 text-xs font-semibold text-ink-500">
+                Priorité : {brief.dossier.priorite}
+              </Text>
+              <Text className="mt-3 text-xs font-bold text-ink-700">Catégorie affectée</Text>
+              <Text className="mt-1 text-sm font-extrabold text-ink-900">
+                {brief.contenuDossier.typeDechet.libelle}
+              </Text>
+              <View className="mt-3 flex-row gap-2">
+                <View className="flex-1 rounded-2xl bg-surface-base p-3">
+                  <Text className="text-[10px] font-bold uppercase text-ink-400">Quantité estimée</Text>
+                  <Text className="mt-1 text-sm font-extrabold text-ink-900">
+                    {estimateLabel(brief.contenuDossier.quantiteEstimee, brief.contenuDossier.uniteQuantite)}
+                  </Text>
+                </View>
+                <View className="flex-1 rounded-2xl bg-surface-base p-3">
+                  <Text className="text-[10px] font-bold uppercase text-ink-400">Volume estimé</Text>
+                  <Text className="mt-1 text-sm font-extrabold text-ink-900">
+                    {estimateLabel(brief.contenuDossier.volumeEstime)}
+                  </Text>
+                </View>
+              </View>
+              {brief.contenuDossier.remarque ? (
+                <View className="mt-3">
+                  <Text className="text-xs font-bold text-ink-700">Remarque sur le contenu</Text>
+                  <Text className="mt-1 text-xs leading-5 text-ink-600">
+                    {brief.contenuDossier.remarque}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View className="mt-4 border-t border-line-subtle pt-4">
+                <Text className="text-xs font-extrabold uppercase tracking-wide text-ink-700">
+                  Signalement source
+                </Text>
+                <Text className="mt-2 text-xs leading-5 text-ink-600">
+                  {brief.dossier.descriptionSynthese}
+                </Text>
+                {brief.signalements.length === 0 ? (
+                  <Text className="mt-3 text-xs text-ink-500">
+                    Aucun signalement source détaillé n’est rattaché à cette catégorie.
+                  </Text>
+                ) : (
+                  brief.signalements.map((report, index) => (
+                    <View key={report.idSignalement} className="mt-4 border-t border-line-subtle pt-4">
+                      <Text className="text-xs font-extrabold text-ink-800">
+                        Signalement {index + 1}
+                        {report.dateSoumission
+                          ? ` · ${new Date(report.dateSoumission).toLocaleDateString('fr-FR')}`
+                          : ''}
+                      </Text>
+                      {report.description ? (
+                        <Text className="mt-2 text-xs leading-5 text-ink-600">{report.description}</Text>
+                      ) : (
+                        <Text className="mt-2 text-xs text-ink-500">Aucune description complémentaire.</Text>
+                      )}
+                      {report.contenus.map((content, contentIndex) => (
+                        <View key={contentIndex} className="mt-2 rounded-xl bg-surface-base p-3">
+                          <Text className="text-[11px] font-bold text-ink-700">
+                            {content.typeDechet.libelle}
+                          </Text>
+                          <Text className="mt-1 text-[11px] text-ink-600">
+                            Quantité : {estimateLabel(content.quantiteEstimee)}
+                            {'  ·  '}
+                            Volume : {estimateLabel(content.volumeEstime)}
+                          </Text>
+                          {content.remarque ? (
+                            <Text className="mt-1 text-[11px] leading-4 text-ink-500">
+                              {content.remarque}
+                            </Text>
+                          ) : null}
+                        </View>
+                      ))}
+                      {report.photos.length > 0 ? (
+                        <View className="mt-3 gap-3">
+                          {report.photos.map((photo) => (
+                            <View key={photo.idPhotoSignalement}>
+                              <Image
+                                source={{ uri: photo.signedUrl }}
+                                resizeMode="cover"
+                                accessibilityLabel={photo.description || 'Photo du signalement'}
+                                style={{ width: '100%', height: 190, borderRadius: 14, backgroundColor: '#E7EEEA' }}
+                              />
+                              <Text className="mt-1 text-[11px] text-ink-500">
+                                {photo.description || 'Photo jointe au signalement'}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                      ) : (
+                        <Text className="mt-3 text-[11px] text-ink-500">
+                          Aucune photo consultable pour ce signalement.
+                        </Text>
+                      )}
+                    </View>
+                  ))
+                )}
+              </View>
+            </>
+          ) : null}
+        </View>
+
         {/* Location & Navigation */}
         <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
           <Text className="text-sm font-extrabold text-ink-900">Localisation</Text>
@@ -550,14 +708,14 @@ export default function AgentMissionDetailScreen() {
             <View className="mt-4 flex-row gap-2.5">
               <TouchableOpacity
                 onPress={() => void respond('REFUSEE')}
-                disabled={busy}
+                disabled={busy || briefLoading || !brief}
                 className="flex-1 rounded-2xl border border-rose-300 bg-rose-50 py-3.5"
               >
                 <Text className="text-center text-xs font-bold text-rose-800">Refuser</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => void respond('ACCEPTEE')}
-                disabled={busy}
+                disabled={busy || briefLoading || !brief}
                 className="flex-1 rounded-2xl bg-brand-forest py-3.5 shadow-sm"
               >
                 <Text className="text-center text-xs font-extrabold text-white">
