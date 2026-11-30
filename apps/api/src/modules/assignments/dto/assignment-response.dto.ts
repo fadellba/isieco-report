@@ -156,7 +156,14 @@ export class AssignmentBriefResponseDto {
       uniteQuantite: { type: 'string', nullable: true },
       volumeEstime: { type: 'string', nullable: true },
       remarque: { type: 'string', nullable: true },
-      typeDechet: { type: 'object' },
+      typeDechet: {
+        type: 'object',
+        properties: {
+          idTypeDechet: { type: 'string', format: 'uuid' },
+          codeType: { type: 'string' },
+          libelle: { type: 'string' },
+        },
+      },
     },
   })
   contenuDossier!: {
