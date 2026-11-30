@@ -79,6 +79,99 @@ export class AssignmentContentDto {
   dossier!: AssignmentCaseDto;
 }
 
+export class AssignmentBriefPhotoResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  idPhotoSignalement!: string;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  description!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  dateAjout!: Date;
+
+  @ApiProperty({ format: 'uri' })
+  signedUrl!: string;
+
+  @ApiProperty({ minimum: 1 })
+  expiresInSeconds!: number;
+}
+
+export class AssignmentBriefReportContentResponseDto {
+  @ApiProperty({ type: 'string', nullable: true })
+  quantiteEstimee!: string | null;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  volumeEstime!: string | null;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  remarque!: string | null;
+
+  @ApiProperty({ type: AssignmentContentTypeDto })
+  typeDechet!: AssignmentContentTypeDto;
+}
+
+export class AssignmentBriefReportResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  idSignalement!: string;
+
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
+  dateConstat!: Date | null;
+
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
+  dateSoumission!: Date | null;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  description!: string | null;
+
+  @ApiProperty({ type: [AssignmentBriefReportContentResponseDto] })
+  contenus!: AssignmentBriefReportContentResponseDto[];
+
+  @ApiProperty({ type: [AssignmentBriefPhotoResponseDto] })
+  photos!: AssignmentBriefPhotoResponseDto[];
+}
+
+export class AssignmentBriefResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  idAffectation!: string;
+
+  @ApiProperty({
+    type: 'object',
+    properties: {
+      referenceDossier: { type: 'string' },
+      descriptionSynthese: { type: 'string' },
+      priorite: { type: 'string' },
+    },
+  })
+  dossier!: {
+    referenceDossier: string;
+    descriptionSynthese: string;
+    priorite: string;
+  };
+
+  @ApiProperty({
+    type: 'object',
+    properties: {
+      idTypeDechet: { type: 'string', format: 'uuid' },
+      quantiteEstimee: { type: 'string', nullable: true },
+      uniteQuantite: { type: 'string', nullable: true },
+      volumeEstime: { type: 'string', nullable: true },
+      remarque: { type: 'string', nullable: true },
+      typeDechet: { type: 'object' },
+    },
+  })
+  contenuDossier!: {
+    idTypeDechet: string;
+    quantiteEstimee: string | null;
+    uniteQuantite: string | null;
+    volumeEstime: string | null;
+    remarque: string | null;
+    typeDechet: AssignmentContentTypeDto;
+  };
+
+  @ApiProperty({ type: [AssignmentBriefReportResponseDto] })
+  signalements!: AssignmentBriefReportResponseDto[];
+}
+
 export class AssignmentResponseDto {
   @ApiProperty({ format: 'uuid' })
   idAffectation!: string;
