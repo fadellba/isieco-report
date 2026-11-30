@@ -290,7 +290,7 @@ export class ReferentialsService {
         );
         if (
           currentLeaders.length === 1 &&
-          currentLeaders[0].idUtilisateur === dto.idUtilisateur
+          currentLeaders[0]?.idUtilisateur === dto.idUtilisateur
         ) {
           return { idEquipe: teamId, idUtilisateur: dto.idUtilisateur, fonction: 'CHEF_EQUIPE' };
         }
