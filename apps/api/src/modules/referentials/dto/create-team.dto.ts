@@ -1,7 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class CreateTeamDto {
+  @ApiProperty({ format: 'uuid', description: 'Compte actif AGENT_TERRAIN désigné comme chef de cette équipe.' })
+  @IsUUID()
+  idChefEquipe!: string;
+
   @ApiProperty({ maxLength: 150 })
   @IsString()
   @IsNotEmpty()

@@ -131,7 +131,7 @@ export class AssignmentsController {
   @Roles('AGENT_TERRAIN')
   @ApiOperation({
     summary: 'Accepte ou refuse une affectation au nom de son équipe',
-    description: 'Seul un membre actif de l’équipe affectée peut répondre. Un refus doit être motivé et clôture l’affectation afin de permettre une réaffectation.',
+    description: 'Seul le chef actuel de l’équipe affectée, disposant d’une appartenance active, peut répondre. Un refus doit être motivé et clôture l’affectation afin de permettre une réaffectation.',
   })
   @ApiParam({ name: 'idAffectation', format: 'uuid' })
   @ApiOkResponse({ type: AssignmentResponseDto })

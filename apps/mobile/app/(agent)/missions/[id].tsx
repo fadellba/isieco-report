@@ -180,6 +180,9 @@ export default function AgentMissionDetailScreen() {
   const author = Boolean(
     intervention && profile && intervention.renseignePar === profile.utilisateurId,
   );
+  const isTeamLeader = teams.some(
+    (team) => team.idEquipe === teamId && team.fonction.trim().toUpperCase() === 'CHEF_EQUIPE',
+  );
   const status = useMemo(
     () => (assignment ? statusFor(assignment, intervention) : null),
     [assignment, intervention],
@@ -271,6 +274,10 @@ export default function AgentMissionDetailScreen() {
 
   async function respond(decision: 'ACCEPTEE' | 'REFUSEE') {
     if (!assignment) return;
+    if (!isTeamLeader) {
+      setError('Seul le chef de votre équipe peut accepter ou refuser cette affectation.');
+      return;
+    }
     if (briefLoading || !brief) {
       setBriefError('Les informations du signalement ne sont pas disponibles. Actualisez la mission avant de répondre.');
       return;
@@ -688,7 +695,17 @@ export default function AgentMissionDetailScreen() {
         </View>
 
         {/* Respond to assignment */}
-        {assignment.decisionEquipe === 'EN_ATTENTE' && (
+        {assignment.decisionEquipe === 'EN_ATTENTE' && !isTeamLeader ? (
+          <View className="mt-4">
+            <FeedbackBanner
+              tone="warning"
+              title="Décision réservée au chef d’équipe"
+              message="Vous pouvez consulter les informations de la mission. Le chef de votre équipe doit accepter ou refuser cette affectation."
+            />
+          </View>
+        ) : null}
+
+        {assignment.decisionEquipe === 'EN_ATTENTE' && isTeamLeader && (
           <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
             <Text className="text-sm font-extrabold text-ink-900">Répondre à l’affectation</Text>
             <Text className="mt-1 text-xs text-ink-500">

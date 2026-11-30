@@ -33,6 +33,7 @@ import { CreateWasteTypeDto } from './dto/create-waste-type.dto.js';
 import { UpdateTeamDto } from './dto/update-team.dto.js';
 import { UpdateWasteTypeDto } from './dto/update-waste-type.dto.js';
 import { CreateTeamMembershipDto, EndTeamMembershipDto } from './dto/team-membership.dto.js';
+import { SetTeamLeaderDto } from './dto/set-team-leader.dto.js';
 import { CreateTeamSkillDto, EndTeamSkillDto } from './dto/team-skill.dto.js';
 import { ReferentialsService } from './referentials.service.js';
 
@@ -89,6 +90,23 @@ export class ReferentialsController {
   @ApiCreatedResponse()
   createTeam(@Body() dto: CreateTeamDto, @CurrentAuthUser() user: User) {
     return this.referentials.createTeam(dto, user.id);
+  }
+
+  @Patch('teams/:teamId/leader')
+  @ApiOperation({
+    summary: 'Désigne un membre actif comme chef de l’équipe',
+    description: 'Le membre désigné doit appartenir actuellement à l’équipe et disposer du rôle AGENT_TERRAIN. L’ancien chef devient membre ordinaire.',
+  })
+  @ApiParam({ name: 'teamId', format: 'uuid' })
+  @ApiOkResponse()
+  @ApiConflictResponse({ description: 'Le candidat doit être un membre actif de l’équipe disposant du rôle AGENT_TERRAIN.' })
+  @ApiNotFoundResponse({ description: 'Équipe ou appartenance introuvable.' })
+  setTeamLeader(
+    @Param('teamId', ParseUUIDPipe) teamId: string,
+    @Body() dto: SetTeamLeaderDto,
+    @CurrentAuthUser() user: User,
+  ) {
+    return this.referentials.setTeamLeader(teamId, dto, user.id);
   }
 
   @Patch('teams/:teamId')

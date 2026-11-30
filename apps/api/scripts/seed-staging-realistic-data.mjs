@@ -489,19 +489,75 @@ async function main() {
           }
         }
 
-        // Affecter les agents de terrain à l'équipe
-        for (const memberId of [terrainAgentId, superadminId]) {
-          if (memberId) {
+        // Garantir un chef terrain actif sans remplacer un chef déjà valide.
+        if (terrainAgentId) {
+          const activeChief = await db.query(
+            `SELECT a.id_utilisateur
+               FROM public.appartenance_equipe a
+               JOIN public.utilisateur u ON u.id_utilisateur = a.id_utilisateur
+              WHERE a.id_equipe = $1::uuid
+                AND a.fonction = 'CHEF_EQUIPE'
+                AND a.date_debut <= CURRENT_TIMESTAMP
+                AND (a.date_fin IS NULL OR a.date_fin > CURRENT_TIMESTAMP)
+                AND u.etat_compte = 'ACTIF'
+                AND EXISTS (
+                  SELECT 1
+                    FROM public.utilisateur_role ur
+                    JOIN public.role r ON r.id_role = ur.id_role
+                   WHERE ur.id_utilisateur = u.id_utilisateur
+                     AND r.code_role = 'AGENT_TERRAIN'
+                     AND ur.date_debut <= CURRENT_TIMESTAMP
+                     AND (ur.date_fin IS NULL OR ur.date_fin > CURRENT_TIMESTAMP)
+                )
+              LIMIT 1`,
+            [teamId],
+          );
+          if (activeChief.rowCount === 0) {
+            await db.query(
+              `UPDATE public.appartenance_equipe
+                  SET date_fin = CURRENT_TIMESTAMP
+                WHERE id_equipe = $1::uuid
+                  AND fonction = 'CHEF_EQUIPE'
+                  AND date_fin IS NULL`,
+              [teamId],
+            );
+            await db.query(
+              `UPDATE public.appartenance_equipe
+                  SET date_fin = CURRENT_TIMESTAMP
+                WHERE id_equipe = $1::uuid
+                  AND id_utilisateur = $2::uuid
+                  AND date_fin IS NULL`,
+              [teamId, terrainAgentId],
+            );
             await db.query(
               `INSERT INTO public.appartenance_equipe (id_utilisateur, id_equipe, date_debut, fonction)
-               SELECT $1::uuid, $2::uuid, CURRENT_TIMESTAMP, 'Agent d''intervention'
+               VALUES ($1::uuid, $2::uuid, CURRENT_TIMESTAMP, 'CHEF_EQUIPE')`,
+              [terrainAgentId, teamId],
+            );
+          } else {
+            await db.query(
+              `INSERT INTO public.appartenance_equipe (id_utilisateur, id_equipe, date_debut, fonction)
+               SELECT $1::uuid, $2::uuid, CURRENT_TIMESTAMP, 'MEMBRE'
                WHERE NOT EXISTS (
                  SELECT 1 FROM public.appartenance_equipe
                   WHERE id_utilisateur = $1::uuid AND id_equipe = $2::uuid AND date_fin IS NULL
                )`,
-              [memberId, teamId],
+              [terrainAgentId, teamId],
             );
           }
+        }
+
+        // Le superadministrateur reste membre ordinaire de l'équipe.
+        if (superadminId) {
+          await db.query(
+            `INSERT INTO public.appartenance_equipe (id_utilisateur, id_equipe, date_debut, fonction)
+             SELECT $1::uuid, $2::uuid, CURRENT_TIMESTAMP, 'MEMBRE'
+             WHERE NOT EXISTS (
+               SELECT 1 FROM public.appartenance_equipe
+                WHERE id_utilisateur = $1::uuid AND id_equipe = $2::uuid AND date_fin IS NULL
+             )`,
+            [superadminId, teamId],
+          );
         }
       }
 

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsDateString, IsNotEmpty, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsDateString, IsIn, IsUUID } from 'class-validator';
 
 export class CreateTeamMembershipDto {
   @ApiProperty({ format: 'uuid' })
@@ -10,11 +10,9 @@ export class CreateTeamMembershipDto {
   @IsDateString()
   dateDebut!: string;
 
-  @ApiProperty({ maxLength: 100 })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  fonction!: string;
+  @ApiProperty({ enum: ['MEMBRE'], default: 'MEMBRE' })
+  @IsIn(['MEMBRE'])
+  fonction: 'MEMBRE' = 'MEMBRE';
 }
 
 export class EndTeamMembershipDto {

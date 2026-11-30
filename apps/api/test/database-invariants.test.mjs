@@ -64,6 +64,21 @@ test('PostgreSQL enforces the simplified 18-table PFE domain model', { skip: !da
       [competenceId, teamId, typeId],
     );
 
+    const chiefStart = new Date();
+    await client.query(
+      `INSERT INTO appartenance_equipe
+        (id_utilisateur, id_equipe, date_debut, fonction)
+       VALUES ($1, $2, $3, 'CHEF_EQUIPE')`,
+      [userId, teamId, chiefStart],
+    );
+    await expectSqlState(
+      `INSERT INTO appartenance_equipe
+        (id_utilisateur, id_equipe, date_debut, fonction)
+       VALUES ($1, $2, $3, 'CHEF_EQUIPE')`,
+      [userId, teamId, new Date(chiefStart.getTime() + 1000)],
+      '23505',
+    );
+
     await expectSqlState(
       `INSERT INTO competence_equipe
         (id_competence_equipe, id_equipe, id_type_dechet, actif)

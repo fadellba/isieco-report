@@ -52,7 +52,7 @@ classDiagram
     -UUID idEquipe PK FK
     -DateTime dateDebut PK
     -DateTime dateFin?
-    -String fonction
+    -String fonction (CHEF_EQUIPE | MEMBRE)
   }
   class CompetenceEquipe {
     -UUID idCompetenceEquipe PK
@@ -249,6 +249,14 @@ classDiagram
 | Intervention | `Intervention` | `intervention` |
 | PhotoIntervention | `PhotoIntervention` | `photo_intervention` |
 | Verification | `Verification` | `verification` |
+
+## Fonction de responsabilité au sein d’une équipe
+
+Le champ `AppartenanceEquipe.fonction` porte la fonction opérationnelle du membre :
+- `CHEF_EQUIPE` : seul membre habilité à accepter ou refuser une affectation au nom de l’équipe ;
+- `MEMBRE` : consulte les missions et participe aux interventions, sans prendre la décision officielle sur l’affectation.
+
+Une équipe créée via le référentiel reçoit obligatoirement un chef parmi les comptes actifs `AGENT_TERRAIN`. Le remplacement clôt la période d’appartenance du chef précédent et ouvre une nouvelle période comme membre, tout en ouvrant une nouvelle période `CHEF_EQUIPE` pour son successeur. La fonction reste donc historisée dans `AppartenanceEquipe`, sans nouveau modèle Prisma.
 
 ## Écarts et champs techniques assumés
 
