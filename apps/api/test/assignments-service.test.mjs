@@ -98,7 +98,7 @@ test('agent assignment brief returns estimated content and signed source photos 
           quantiteEstimee: '125.500',
           volumeEstime: '2.750',
           remarque: 'Principalement des bouteilles.',
-          typeDechet: { codeType: 'PLASTIQUE', libelle: 'Plastique' },
+          typeDechet: { idTypeDechet: typeId, codeType: 'PLASTIQUE', libelle: 'Plastique' },
         }],
         photos: [{
           idPhotoSignalement: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
