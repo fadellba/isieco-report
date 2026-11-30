@@ -54,7 +54,7 @@ function estimateLabel(value: string | null, unit: string | null = null): string
   const formatted = Number.isFinite(parsed)
     ? parsed.toLocaleString('fr-FR', { maximumFractionDigits: 3 })
     : value;
-  return unit ? `${formatted} ${unit}` : formatted;
+  return unit ? `${formatted} ${unit}` : `${formatted} (unité non renseignée)`;
 }
 
 function latestFor(id: string, items: TeamIntervention[]): TeamIntervention | undefined {
@@ -580,7 +580,7 @@ export default function AgentMissionDetailScreen() {
                 <View className="flex-1 rounded-2xl bg-surface-base p-3">
                   <Text className="text-[10px] font-bold uppercase text-ink-400">Volume estimé</Text>
                   <Text className="mt-1 text-sm font-extrabold text-ink-900">
-                    {estimateLabel(brief.contenuDossier.volumeEstime, 'm³')}
+                    {estimateLabel(brief.contenuDossier.volumeEstime)}
                   </Text>
                 </View>
               </View>
@@ -626,7 +626,7 @@ export default function AgentMissionDetailScreen() {
                           <Text className="mt-1 text-[11px] text-ink-600">
                             Quantité : {estimateLabel(content.quantiteEstimee)}
                             {'  ·  '}
-                            Volume : {estimateLabel(content.volumeEstime, 'm³')}
+                            Volume : {estimateLabel(content.volumeEstime)}
                           </Text>
                           {content.remarque ? (
                             <Text className="mt-1 text-[11px] leading-4 text-ink-500">
