@@ -227,7 +227,7 @@ test('createAccount invites by email and creates the profile and first role in o
     email: 'agent@example.test',
     roles: [{ role: { codeRole: 'AGENT_TERRAIN', libelleRole: 'Agent de terrain' } }],
   });
-  const calls = { invite: null, create: null, audit: [], isolation: null };
+  const calls = { managedAuthUser: null, create: null, audit: [], isolation: null };
   const role = { idRole: roleId, codeRole: 'AGENT_TERRAIN', libelleRole: 'Agent de terrain' };
   const tx = {
     utilisateur: {
@@ -257,8 +257,9 @@ test('createAccount invites by email and creates the profile and first role in o
     },
   };
   const auth = {
-    inviteManagedUser: async (input) => {
-      calls.invite = input;
+    accountProvisioningMode: 'INVITATION',
+    createManagedUser: async (input) => {
+      calls.managedAuthUser = input;
       return { id: invitedAuthId, email: input.email };
     },
     deleteManagedUser: async () => {},
@@ -271,8 +272,9 @@ test('createAccount invites by email and creates the profile and first role in o
     codeRole: 'AGENT_TERRAIN',
   });
 
-  assert.equal(calls.invite.email, 'agent@example.test');
-  assert.equal(calls.invite.userMetadata.nom, 'Diop');
+  assert.equal(calls.managedAuthUser.email, 'agent@example.test');
+  assert.equal(calls.managedAuthUser.userMetadata.nom, 'Diop');
+  assert.equal(calls.managedAuthUser.password, undefined);
   assert.equal(calls.create.authUserId, invitedAuthId);
   assert.equal(calls.create.roles.create.attribuant.connect.idUtilisateur, adminId);
   assert.equal(calls.isolation, 'Serializable');
@@ -359,4 +361,10 @@ test('assignRole writes only the role history row in a serializable transaction'
   assert.equal(created.attribuePar, adminId);
   assert.equal(isolation, 'Serializable');
   assert.equal(calls.audit, 1);
+});
+
+
+test('exposes the configured direct-password provisioning mode to account administrators', () => {
+  const service = new AccountsService({}, { accountProvisioningMode: 'INITIAL_PASSWORD' });
+  assert.deepEqual(service.getAccountProvisioningMode(), { mode: 'INITIAL_PASSWORD' });
 });

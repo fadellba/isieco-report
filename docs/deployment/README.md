@@ -55,6 +55,10 @@ Les workflows `web-deploy.yml` et `api-deploy.yml` existent. Ils attendent la CI
 
 La source de vérité du modèle physique est `prisma/schema.prisma`. La CI applique les migrations sur PostgreSQL vierge et rejoue l'ancien historique sur une autre base jetable avec des données synthétiques ; elle produit aussi les diagrammes depuis les 18 modèles Prisma.
 
+## Auth staging sans SMTP
+
+Pour permettre les tests d'inscription et de création de comptes sans dépendre temporairement de l'envoi d'e-mails, suivre [la procédure Auth staging sans e-mail](staging-auth.md). Elle désactive la confirmation e-mail uniquement sur le projet staging et active, côté API staging, le provisioning par mot de passe initial. Ne jamais reproduire ces réglages en production.
+
 ## Comptes E2E staging
 
 Le workflow manuel [Staging E2E Test Users](../../.github/workflows/staging-e2e-users.yml) crée huit comptes Auth isolés, chacun associé à un seul rôle métier actif. Voir [la procédure de provisioning](staging-e2e-users.md) pour les secrets requis, les identifiants de test et les garde-fous staging.

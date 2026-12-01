@@ -146,6 +146,10 @@ export class AccountsService {
     return this.findProfile(authUser.id);
   }
 
+  getAccountProvisioningMode() {
+    return { mode: this.requireSupabaseAuth().accountProvisioningMode };
+  }
+
   async createAccount(actorAuthUserId: string, dto: CreateAccountDto) {
     const actorId = await this.requireActiveAdministrator(actorAuthUserId);
     const email = dto.email.trim().toLowerCase();
@@ -158,8 +162,9 @@ export class AccountsService {
     const role = await this.prisma.role.findUnique({ where: { codeRole: dto.codeRole } });
     if (!role) throw new NotFoundException('Rôle introuvable.');
 
-    const authUser = await this.requireSupabaseAuth().inviteManagedUser({
+    const authUser = await this.requireSupabaseAuth().createManagedUser({
       email,
+      ...(dto.motDePasseInitial ? { password: dto.motDePasseInitial } : {}),
       userMetadata: {
         nom: dto.nom.trim(),
         ...(dto.prenom?.trim() ? { prenom: dto.prenom.trim() } : {}),

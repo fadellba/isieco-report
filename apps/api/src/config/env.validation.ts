@@ -48,6 +48,16 @@ export function validateEnvironment(
     errors.push('SUPABASE_ANON_KEY must be configured.');
   }
 
+  const emailInvitationsEnabled = config.AUTH_EMAIL_INVITATIONS_ENABLED;
+  if (
+    emailInvitationsEnabled !== undefined &&
+    emailInvitationsEnabled !== null &&
+    emailInvitationsEnabled !== '' &&
+    ![true, false, 'true', 'false'].includes(emailInvitationsEnabled as string | boolean)
+  ) {
+    errors.push('AUTH_EMAIL_INVITATIONS_ENABLED must be true or false when provided.');
+  }
+
   const storageSecret = config.SUPABASE_SECRET_KEY;
   if (storageSecret !== undefined && storageSecret !== null && storageSecret !== '' && !isNonEmptyString(storageSecret)) {
     errors.push('SUPABASE_SECRET_KEY must be a non-empty server-side secret when provided.');

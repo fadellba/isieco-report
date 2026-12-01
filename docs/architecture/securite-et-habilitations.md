@@ -6,6 +6,8 @@ Supabase Auth gère les identifiants, mots de passe, sessions et jetons. Les cli
 
 Les secrets d'authentification ne sont pas répliqués dans la base métier. La table `auth.users` reste sous la responsabilité de Supabase Auth.
 
+La confirmation des adresses e-mail doit rester activée en production. Un mode de test peut être activé uniquement sur le projet Supabase staging : inscription citoyenne auto-confirmée dans les réglages Auth et création administrative par mot de passe initial lorsque `AUTH_EMAIL_INVITATIONS_ENABLED=false`. Ce mode évite l'envoi SMTP mais ne valide pas les parcours d'invitation ou de récupération de mot de passe. La procédure est décrite dans [Auth staging sans e-mail](../deployment/staging-auth.md).
+
 ## Rôles fonctionnels
 
 | Code | Responsabilité |

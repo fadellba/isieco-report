@@ -15,6 +15,10 @@ interface AccountListResponse {
   total: number;
 }
 
+interface AccountProvisioningModeResponse {
+  mode: 'INVITATION' | 'INITIAL_PASSWORD';
+}
+
 type AccountFilter = 'ALL' | 'ACTIVE' | 'INACTIVE' | 'NO_ROLE';
 
 interface PendingRevocation {
@@ -63,12 +67,14 @@ export function AccountsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
+  const [provisioningMode, setProvisioningMode] = useState<AccountProvisioningModeResponse['mode'] | null>(null);
   const [newAccount, setNewAccount] = useState({
     email: '',
     nom: '',
     prenom: '',
     telephone: '',
     codeRole: 'CITOYEN' as 'CITOYEN' | 'AGENT_TERRAIN',
+    motDePasseInitial: '',
   });
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [editValues, setEditValues] = useState({ nom: '', prenom: '', telephone: '' });
@@ -77,10 +83,14 @@ export function AccountsPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await api.request<AccountListResponse>(
-        '/accounts?page=' + page + '&pageSize=' + PAGE_SIZE,
-      );
+      const [result, mode] = await Promise.all([
+        api.request<AccountListResponse>(
+          '/accounts?page=' + page + '&pageSize=' + PAGE_SIZE,
+        ),
+        api.request<AccountProvisioningModeResponse>('/accounts/provisioning-mode'),
+      ]);
       setData(result);
+      setProvisioningMode(mode.mode);
     } catch (requestError) {
       setError(messageFromError(requestError));
     } finally {
@@ -131,6 +141,9 @@ export function AccountsPage() {
     setError(null);
     setNotice(null);
     try {
+      if (!provisioningMode) {
+        throw new Error('Le mode de création des comptes n’a pas pu être chargé.');
+      }
       await api.request<AuthenticatedProfile>('/accounts', {
         method: 'POST',
         body: JSON.stringify({
@@ -139,10 +152,17 @@ export function AccountsPage() {
           ...(newAccount.prenom.trim() ? { prenom: newAccount.prenom.trim() } : {}),
           ...(newAccount.telephone.trim() ? { telephone: newAccount.telephone.trim() } : {}),
           codeRole: newAccount.codeRole,
+          ...(provisioningMode === 'INITIAL_PASSWORD'
+            ? { motDePasseInitial: newAccount.motDePasseInitial }
+            : {}),
         }),
       });
-      setNotice('Invitation envoyée à ' + newAccount.email.trim() + '. Le titulaire pourra définir son mot de passe depuis le lien reçu.');
-      setNewAccount({ email: '', nom: '', prenom: '', telephone: '', codeRole: 'CITOYEN' });
+      setNotice(
+        provisioningMode === 'INVITATION'
+          ? 'Invitation envoyée à ' + newAccount.email.trim() + '. Le titulaire pourra définir son mot de passe depuis le lien reçu.'
+          : 'Compte créé sans e-mail. Communique le mot de passe initial au titulaire par un canal sûr.',
+      );
+      setNewAccount({ email: '', nom: '', prenom: '', telephone: '', codeRole: 'CITOYEN', motDePasseInitial: '' });
       setShowCreateForm(false);
       setPage(1);
       await loadAccounts();
@@ -332,7 +352,9 @@ export function AccountsPage() {
           <div className="mb-4">
             <h2 className="text-lg font-extrabold text-ink-900">Inviter un citoyen ou un agent</h2>
             <p className="mt-1 text-xs leading-5 text-ink-500">
-              Un lien d’invitation sera envoyé à l’adresse indiquée. Le titulaire définira lui-même son mot de passe.
+              {provisioningMode === 'INITIAL_PASSWORD'
+                ? 'Mode de test staging : aucun e-mail ne sera envoyé. Définis un mot de passe initial à transmettre au titulaire par un canal sûr.'
+                : 'Un lien d’invitation sera envoyé à l’adresse indiquée. Le titulaire définira lui-même son mot de passe.'}
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -342,6 +364,21 @@ export function AccountsPage() {
                 onChange={(event) => setNewAccount((value) => ({ ...value, email: event.target.value }))}
                 className="mt-1 w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm" />
             </label>
+            {provisioningMode === 'INITIAL_PASSWORD' ? (
+              <label className="block text-xs font-semibold text-ink-600">
+                Mot de passe initial (12 caractères minimum)
+                <input
+                  required
+                  type="password"
+                  minLength={12}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={newAccount.motDePasseInitial}
+                  onChange={(event) => setNewAccount((value) => ({ ...value, motDePasseInitial: event.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm"
+                />
+              </label>
+            ) : null}
             <label className="block text-xs font-semibold text-ink-600">
               Nom
               <input required minLength={2} maxLength={100} value={newAccount.nom}
