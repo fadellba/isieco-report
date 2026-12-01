@@ -5,8 +5,10 @@ import { Pressable, Text } from 'react-native';
 import { useMobileAuth } from '../src/features/auth/mobile-auth-context';
 import { LoadingScreen } from '../src/ui/LoadingScreen';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
+import { FeedbackBanner } from '../src/ui/FeedbackBanner';
+import { AppIcon } from '../src/ui/Icon';
 
-const ONBOARDING_KEY = 'isieco.onboarding.v2.complete';
+const ONBOARDING_KEY = 'isieco.onboarding.v3.complete';
 
 export default function IndexScreen() {
   const router = useRouter();
@@ -49,16 +51,17 @@ export default function IndexScreen() {
     return (
       <AuthScreenFrame
         eyebrow="Vérification de session"
-        title="Connexion indisponible."
-        description="Votre session ne peut pas être vérifiée pour le moment. Vos données ne sont pas supprimées. Réessayez lorsque le service sera accessible."
+        title="Connexion indisponible"
+        description="Votre session ne peut pas être vérifiée pour le moment. Vos données locales restent conservées."
       >
-        <Text className="text-xs leading-5 text-ink-500">{error}</Text>
+        <FeedbackBanner tone="error" message={error} />
         <Pressable
           accessibilityRole="button"
           onPress={() => void refreshProfile()}
-          className="mt-5 min-h-[50px] items-center justify-center rounded-xl bg-brand-forest px-5 py-4"
+          className="mt-5 min-h-[52px] flex-row items-center justify-center gap-2 rounded-2xl bg-brand-forest px-5 py-4"
         >
-          <Text className="text-xs font-extrabold text-white">Réessayer</Text>
+          <AppIcon name="retry" size={16} color="#6EE7B7" />
+          <Text className="text-sm font-extrabold text-white">Réessayer</Text>
         </Pressable>
       </AuthScreenFrame>
     );

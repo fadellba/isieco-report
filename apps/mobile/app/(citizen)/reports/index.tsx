@@ -1,57 +1,62 @@
 import { useCallback, useState } from 'react';
-import { Link, useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
+  Image,
   RefreshControl,
   ScrollView,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dateLabel, reportStatusLabel } from '../../../src/features/reports/report-format';
 import { FeedbackBanner } from '../../../src/ui/FeedbackBanner';
-import { listMyReports, type ReportPage } from '../../../src/features/reports/reports-api';
+import {
+  getReportPhotoUrl,
+  listMyReports,
+  type Report,
+  type ReportPage,
+} from '../../../src/features/reports/reports-api';
 import { BrandMark } from '../../../src/ui/BrandMark';
-
-function reportBadge(status: string) {
-  switch (status) {
-    case 'SOUMIS':
-      return { label: 'Reçu', bg: 'bg-amber-100', text: 'text-amber-800' };
-    case 'EN_ATTENTE_COMPLEMENT':
-      return { label: 'Action requise', bg: 'bg-orange-100', text: 'text-orange-800' };
-    case 'QUALIFIE':
-      return { label: 'Validé', bg: 'bg-emerald-100', text: 'text-emerald-800' };
-    case 'AFFECTE':
-    case 'INTERVENTION_EN_COURS':
-      return { label: 'En cours', bg: 'bg-emerald-600', text: 'text-white' };
-    case 'RESOLU':
-    case 'CLOTURE':
-      return { label: 'Nettoyé', bg: 'bg-emerald-800', text: 'text-white' };
-    case 'REJETE':
-      return { label: 'Rejeté', bg: 'bg-rose-100', text: 'text-rose-800' };
-    default:
-      return { label: reportStatusLabel(status), bg: 'bg-slate-100', text: 'text-slate-800' };
-  }
-}
+import { AppIcon } from '../../../src/ui/Icon';
+import { reportBadgeMeta } from '../../../src/features/map/coordinates';
+import { StatusBadge } from '../../../src/ui/StatusBadge';
+import { tapHaptic } from '../../../src/ui/haptics';
+import { CARD_SHADOW, COLORS, FONTS } from '../../../src/ui/theme';
 
 export default function CitizenReportsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [result, setResult] = useState<ReportPage | null>(null);
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<'ALL' | 'ACTIVE' | 'RESOLVED'>('ALL');
-  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const hydrateThumbs = useCallback(async (items: Report[]) => {
+    for (const item of items.slice(0, 12)) {
+      const firstPhoto = item.photos[0];
+      if (!firstPhoto) continue;
+      try {
+        const signed = await getReportPhotoUrl(item.idSignalement, firstPhoto.idPhotoSignalement);
+        setThumbs((curr) => ({ ...curr, [item.idSignalement]: signed.signedUrl }));
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
   const load = useCallback(
-    async (targetPage = page, refresh = false) => {
+    async (refresh = false) => {
       if (refresh) setRefreshing(true);
       else setLoading(true);
       setError(null);
       try {
-        const data = await listMyReports(targetPage, 30);
+        const data = await listMyReports(1, 30);
         setResult(data);
-        setPage(targetPage);
+        void hydrateThumbs(data.items);
       } catch (reason) {
         setError(
           reason instanceof Error ? reason.message : 'Impossible de charger vos signalements.',
@@ -61,12 +66,12 @@ export default function CitizenReportsScreen() {
         setRefreshing(false);
       }
     },
-    [page],
+    [hydrateThumbs],
   );
 
   useFocusEffect(
     useCallback(() => {
-      void load(1);
+      void load();
     }, [load]),
   );
 
@@ -81,48 +86,56 @@ export default function CitizenReportsScreen() {
   });
 
   return (
-    <View className="flex-1 bg-[#F8FAF9]">
-      {/* Top Header */}
-      <View className="flex-row items-center justify-between border-b border-line-subtle bg-white px-5 pb-3.5 pt-12">
-        <BrandMark />
-        <View className="rounded-full bg-emerald-50 px-3 py-1.5">
-          <Text className="text-[10px] font-extrabold tracking-wide text-brand-forest">
-            ESPACE CITOYEN
-          </Text>
-        </View>
+    <View className="flex-1 bg-[#F4F6F4]">
+      {/* Header */}
+      <View
+        className="flex-row items-center justify-between border-b border-line-subtle bg-white px-5 pb-3.5"
+        style={{ paddingTop: Math.max(insets.top + 8, 44) }}
+      >
+        <BrandMark size="sm" />
+        <TouchableOpacity
+          onPress={() => {
+            tapHaptic();
+            router.push('/(citizen)/reports/new');
+          }}
+          className="flex-row items-center gap-1.5 rounded-xl bg-brand-forest px-3.5 py-2"
+        >
+          <AppIcon name="plus" size={15} color="#FFFFFF" strokeWidth={2.5} />
+          <Text className="text-xs font-extrabold text-white">Nouveau</Text>
+        </TouchableOpacity>
       </View>
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 60 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 48 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void load(1, true)}
-            tintColor="#174C3D"
+            onRefresh={() => void load(true)}
+            tintColor={COLORS.forest}
           />
         }
       >
-        <View className="flex-row items-center justify-between">
+        <View className="flex-row items-end justify-between">
           <View>
-            <Text className="text-2xl font-extrabold tracking-tight text-ink-900">
+            <Text style={{ fontFamily: FONTS.display, fontSize: 24, color: COLORS.ink900 }}>
               Mes signalements
             </Text>
             <Text className="mt-0.5 text-xs text-ink-500">
-              Suivi en temps réel de vos déclarations citoyennes
+              {result ? `${result.total} déclaration(s) enregistrée(s)` : 'Suivi citoyen'}
             </Text>
           </View>
           <TouchableOpacity
-            onPress={() => router.push('/(citizen)/reports/new')}
-            className="flex-row items-center gap-1.5 rounded-2xl bg-brand-forest px-3.5 py-2.5 shadow-sm"
+            onPress={() => router.push('/(citizen)/map')}
+            className="flex-row items-center gap-1.5 rounded-xl bg-white px-3 py-2 border border-line-subtle"
           >
-            <Text className="text-white text-xs">📷</Text>
-            <Text className="text-xs font-extrabold text-white">Nouveau</Text>
+            <AppIcon name="map" size={14} color={COLORS.forest} />
+            <Text className="text-[11px] font-extrabold text-brand-forest">Voir carte</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Filter chips */}
-        <View className="mt-5 flex-row gap-2">
+        {/* Filter Chips */}
+        <View className="mt-4 flex-row gap-2">
           {[
             { key: 'ALL' as const, label: 'Tous' },
             { key: 'ACTIVE' as const, label: 'En cours' },
@@ -132,14 +145,17 @@ export default function CitizenReportsScreen() {
             return (
               <TouchableOpacity
                 key={tab.key}
-                onPress={() => setFilter(tab.key)}
+                onPress={() => {
+                  tapHaptic();
+                  setFilter(tab.key);
+                }}
                 className={`rounded-full px-4 py-2 ${
-                  active ? 'bg-brand-forest shadow-sm' : 'border border-line-subtle bg-white'
+                  active ? 'bg-brand-pine' : 'border border-line-subtle bg-white'
                 }`}
               >
                 <Text
                   className={`text-xs ${
-                    active ? 'font-extrabold text-white' : 'font-medium text-ink-600'
+                    active ? 'font-extrabold text-white' : 'font-semibold text-ink-600'
                   }`}
                 >
                   {tab.label}
@@ -149,75 +165,94 @@ export default function CitizenReportsScreen() {
           })}
         </View>
 
-        {error && (
+        {error ? (
           <View className="mt-4">
             <FeedbackBanner tone="error" message={error} />
           </View>
-        )}
+        ) : null}
 
-        {loading && !result && (
-          <View className="mt-12 items-center">
-            <ActivityIndicator size="large" color="#174C3D" />
+        {loading && !result ? (
+          <View className="mt-14 items-center">
+            <ActivityIndicator size="large" color={COLORS.forest} />
             <Text className="mt-3 text-xs font-semibold text-ink-500">
-              Chargement de vos signalements...
+              Chargement de vos signalements…
             </Text>
           </View>
-        )}
+        ) : null}
 
-        {!loading && filteredItems.length === 0 && (
-          <View className="mt-8 items-center rounded-3xl border border-dashed border-line-strong bg-white p-8 text-center">
-            <Text className="text-4xl">🌱</Text>
+        {!loading && filteredItems.length === 0 ? (
+          <View
+            className="mt-6 items-center rounded-3xl border border-dashed border-line-strong bg-white p-8"
+            style={CARD_SHADOW}
+          >
+            <View className="h-14 w-14 items-center justify-center rounded-2xl bg-brand-mist">
+              <AppIcon name="camera" size={24} color={COLORS.forest} />
+            </View>
             <Text className="mt-3 text-base font-extrabold text-ink-900">
               Aucun signalement trouvé
             </Text>
             <Text className="mt-1 text-center text-xs leading-5 text-ink-500">
-              Contribuez à préserver notre environnement urbain en signalant le premier dépôt
-              illégal.
+              Contribuez à la propreté de votre quartier en déclarant un premier dépôt.
             </Text>
             <TouchableOpacity
               onPress={() => router.push('/(citizen)/reports/new')}
-              className="mt-5 rounded-2xl bg-brand-forest px-5 py-3 shadow-sm"
+              className="mt-5 flex-row items-center gap-2 rounded-2xl bg-brand-forest px-5 py-3"
             >
-              <Text className="text-xs font-extrabold text-white">📷 Signaler un dépôt</Text>
+              <AppIcon name="camera" size={16} color="#FFFFFF" />
+              <Text className="text-xs font-extrabold text-white">Signaler un dépôt</Text>
             </TouchableOpacity>
           </View>
-        )}
+        ) : null}
 
-        {/* List of items */}
-        <View className="mt-5 gap-3">
+        <View className="mt-4 gap-3">
           {filteredItems.map((item) => {
-            const badge = reportBadge(item.statutSignalement);
+            const badge = reportBadgeMeta(item.statutSignalement);
+            const thumb = thumbs[item.idSignalement];
             return (
               <TouchableOpacity
                 key={item.idSignalement}
-                onPress={() =>
+                onPress={() => {
+                  tapHaptic();
                   router.push({
                     pathname: '/(citizen)/reports/[id]',
                     params: { id: item.idSignalement },
-                  })
-                }
-                className="overflow-hidden rounded-3xl border border-line-subtle bg-white p-4 shadow-sm active:opacity-85"
+                  });
+                }}
+                className="rounded-3xl border border-line-subtle bg-white p-4"
+                style={CARD_SHADOW}
               >
-                <View className="flex-row items-center justify-between">
-                  <Text className="font-mono text-[11px] font-bold text-ink-400">
-                    #IS-{item.idSignalement.slice(0, 8).toUpperCase()}
-                  </Text>
-                  <View className={`rounded-full px-2.5 py-0.5 ${badge.bg}`}>
-                    <Text className={`text-[10px] font-extrabold ${badge.text}`}>
-                      {badge.label}
+                <View className="flex-row items-center gap-3.5">
+                  {thumb ? (
+                    <Image
+                      source={{ uri: thumb }}
+                      resizeMode="cover"
+                      style={{ width: 68, height: 68, borderRadius: 16 }}
+                    />
+                  ) : (
+                    <View className="h-[68px] w-[68px] items-center justify-center rounded-2xl bg-brand-mist border border-eco-100">
+                      <AppIcon name="camera" size={22} color={COLORS.forest} />
+                    </View>
+                  )}
+
+                  <View className="min-w-0 flex-1">
+                    <View className="flex-row items-center justify-between gap-2">
+                      <Text className="font-mono text-[10px] font-bold text-ink-400">
+                        #IS-{item.idSignalement.slice(0, 8).toUpperCase()}
+                      </Text>
+                      <StatusBadge label={badge.label} tone={badge.tone} />
+                    </View>
+
+                    <Text className="mt-1.5 text-sm font-extrabold text-ink-900" numberOfLines={1}>
+                      {item.contenus[0]?.typeDechet.libelle || item.description || 'Dépôt sauvage'}
                     </Text>
+
+                    <View className="mt-1 flex-row items-center gap-1">
+                      <AppIcon name="pin" size={12} color={COLORS.ink400} />
+                      <Text className="flex-1 text-[11px] text-ink-500" numberOfLines={1}>
+                        {item.descriptionLocalisation || dateLabel(item.dateSoumission)}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-
-                <Text className="mt-2 text-sm font-extrabold text-ink-900" numberOfLines={1}>
-                  {item.description || 'Dépôt sauvage sans description'}
-                </Text>
-
-                <View className="mt-2 flex-row items-center justify-between border-t border-line-subtle pt-2.5">
-                  <Text className="text-[11px] text-ink-400">
-                    Déposé le {dateLabel(item.dateSoumission)}
-                  </Text>
-                  <Text className="text-xs font-bold text-brand-forest">→</Text>
                 </View>
               </TouchableOpacity>
             );

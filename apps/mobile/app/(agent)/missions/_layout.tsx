@@ -5,7 +5,7 @@ export default function AgentMissionsLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: '#F6F7F2' },
+        contentStyle: { backgroundColor: '#F4F6F4' },
         animation: 'slide_from_right',
       }}
     >

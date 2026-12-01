@@ -1,7 +1,10 @@
 import { useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useMobileAuth } from '../src/features/auth/mobile-auth-context';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
+import { AppIcon } from '../src/ui/Icon';
+import { tapHaptic } from '../src/ui/haptics';
 
 export default function ChooseSpaceScreen() {
   const router = useRouter();
@@ -11,48 +14,75 @@ export default function ChooseSpaceScreen() {
 
   return (
     <AuthScreenFrame
-      eyebrow="Vos accès ISIECO"
-      title="Choisissez votre espace."
-      description="Votre compte dispose de plusieurs espaces. Sélectionnez celui qui correspond à votre action du moment."
+      eyebrow="Profils multiples"
+      title="Choisissez votre espace"
+      description="Sélectionnez le mode d’utilisation adapté à votre action immédiate."
     >
       {hasCitizen ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.replace('/(citizen)/home')}
-          className="rounded-2xl bg-brand-forest p-5"
+          onPress={() => {
+            tapHaptic();
+            router.replace('/(citizen)/home');
+          }}
         >
-          <Text className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-brand-lime">
-            Espace citoyen
-          </Text>
-          <Text className="mt-2 text-xl font-extrabold text-white">Signaler et suivre</Text>
-          <Text className="mt-2 text-xs leading-5 text-white/75">
-            Déclarer un dépôt, consulter vos signalements et suivre leur traitement.
-          </Text>
-          <Text className="mt-5 text-xs font-extrabold text-white">Ouvrir cet espace →</Text>
+          <LinearGradient
+            colors={['#0A2E23', '#115E46']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ borderRadius: 20, padding: 18 }}
+          >
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center gap-2">
+                <View className="h-9 w-9 items-center justify-center rounded-xl bg-white/15">
+                  <AppIcon name="camera" size={18} color="#6EE7B7" />
+                </View>
+                <Text className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-emerald-200">
+                  Espace citoyen
+                </Text>
+              </View>
+              <AppIcon name="chevronRight" size={18} color="#FFFFFF" />
+            </View>
+            <Text className="mt-3 text-lg font-extrabold text-white">Signaler et suivre</Text>
+            <Text className="mt-1 text-xs leading-5 text-emerald-50/85">
+              Déclarer un dépôt sauvage, explorer la carte et suivre le nettoyage.
+            </Text>
+          </LinearGradient>
         </Pressable>
       ) : null}
 
       {hasAgent ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.replace('/(agent)/home')}
-          className="mt-3 rounded-2xl border border-line-subtle bg-surface-base p-5"
+          onPress={() => {
+            tapHaptic();
+            router.replace('/(agent)/home');
+          }}
+          className="mt-3.5 rounded-[20px] border border-line-strong bg-surface-base p-4.5"
+          style={{ padding: 18 }}
         >
-          <Text className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-brand-petrol">
-            Espace agent
+          <View className="flex-row items-center justify-between">
+            <View className="flex-row items-center gap-2">
+              <View className="h-9 w-9 items-center justify-center rounded-xl bg-brand-mist">
+                <AppIcon name="truck" size={18} color="#115E46" />
+              </View>
+              <Text className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-brand-petrol">
+                Espace agent
+              </Text>
+            </View>
+            <AppIcon name="chevronRight" size={18} color="#115E46" />
+          </View>
+          <Text className="mt-3 text-lg font-extrabold text-ink-900">Missions terrain</Text>
+          <Text className="mt-1 text-xs leading-5 text-ink-500">
+            Consulter la carte d’intervention, prendre en charge les dépôts et envoyer les preuves.
           </Text>
-          <Text className="mt-2 text-xl font-extrabold text-ink-900">Mes missions terrain</Text>
-          <Text className="mt-2 text-xs leading-5 text-ink-500">
-            Consulter les affectations, documenter les interventions et transmettre les comptes
-            rendus.
-          </Text>
-          <Text className="mt-5 text-xs font-extrabold text-brand-forest">Ouvrir cet espace →</Text>
         </Pressable>
       ) : null}
 
-      <View className="mt-5 rounded-xl border border-line-subtle px-4 py-3">
-        <Text className="text-[10px] leading-5 text-ink-500">
-          Les espaces disponibles sont déterminés par les habilitations actives de votre compte.
+      <View className="mt-5 flex-row items-start gap-2.5 rounded-2xl border border-line-subtle bg-surface-base p-3.5">
+        <AppIcon name="shield" size={16} color="#0F766E" />
+        <Text className="flex-1 text-[11px] leading-4 text-ink-500">
+          Vous pourrez basculer d’un espace à l’autre à tout moment depuis l’onglet Profil.
         </Text>
       </View>
     </AuthScreenFrame>

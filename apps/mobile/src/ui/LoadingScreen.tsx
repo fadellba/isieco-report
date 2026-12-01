@@ -1,39 +1,85 @@
 import { ActivityIndicator, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { BrandMark } from './BrandMark';
+import { BrandEmblemSvg } from './BrandMark';
+import { FONTS } from './theme';
 
-export function LoadingScreen({
-  label = 'Ensemble pour une ville plus propre',
-}: {
-  label?: string;
-}) {
+export function LoadingScreen({ label = 'Initialisation de votre espace…' }: { label?: string }) {
   return (
-    <View className="flex-1 items-center justify-between bg-[#0A261E] px-8 pt-24 pb-12">
+    <LinearGradient
+      colors={['#08241B', '#0A2E23', '#115E46']}
+      start={{ x: 0.1, y: 0 }}
+      end={{ x: 0.9, y: 1 }}
+      style={{
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 32,
+        paddingTop: 96,
+        paddingBottom: 48,
+      }}
+    >
       <StatusBar style="light" />
 
-      {/* Decorative top space */}
       <View className="h-4" />
 
-      {/* Center Brand Identity matching splash.PNG */}
       <View className="w-full max-w-[320px] items-center">
-        <View className="w-20 h-20 rounded-3xl bg-emerald-500/20 border border-emerald-400/30 items-center justify-center mb-6 shadow-2xl">
-          <Text style={{ fontSize: 40 }}>🌿</Text>
+        <View
+          style={{
+            width: 96,
+            height: 96,
+            borderRadius: 30,
+            backgroundColor: 'rgba(255,255,255,0.09)',
+            borderWidth: 1,
+            borderColor: 'rgba(110,231,183,0.28)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 24,
+          }}
+        >
+          <BrandEmblemSvg size={64} />
         </View>
 
-        <Text className="text-4xl font-black text-white tracking-tight text-center">ISIECO</Text>
+        <Text
+          style={{
+            fontFamily: FONTS.display,
+            fontSize: 36,
+            letterSpacing: -0.8,
+            color: '#FFFFFF',
+            textAlign: 'center',
+          }}
+        >
+          ISIECO
+        </Text>
 
-        <Text className="mt-3 text-sm font-medium text-emerald-100/90 text-center leading-relaxed">
+        <Text
+          style={{
+            fontFamily: FONTS.medium,
+            fontSize: 14,
+            color: 'rgba(209,250,229,0.88)',
+            textAlign: 'center',
+            marginTop: 8,
+            lineHeight: 20,
+          }}
+        >
           Ensemble pour une ville plus propre
         </Text>
       </View>
 
-      {/* Bottom organic curve accent and spinner matching splash.PNG */}
-      <View className="w-full items-center pb-4">
-        <ActivityIndicator color="#4ADE80" size="small" />
-        <Text className="mt-3 text-[11px] font-medium text-emerald-300/60 text-center tracking-wide">
+      <View className="items-center pb-2">
+        <ActivityIndicator color="#6EE7B7" size="small" />
+        <Text
+          style={{
+            marginTop: 12,
+            fontSize: 11,
+            color: 'rgba(167,243,208,0.72)',
+            letterSpacing: 0.4,
+            textAlign: 'center',
+          }}
+        >
           {label}
         </Text>
       </View>
-    </View>
+    </LinearGradient>
   );
 }

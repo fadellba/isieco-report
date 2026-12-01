@@ -10,12 +10,13 @@
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash.png",
-      "imageWidth": 176,
-      "backgroundColor": "#103B31",
+      "imageWidth": 200,
+      "backgroundColor": "#0A2E23",
       "resizeMode": "contain"
     },
     "plugins": [
       "expo-router",
+      "expo-font",
       [
         "expo-image-picker",
         {
@@ -34,7 +35,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#103B31"
+        "backgroundColor": "#0A2E23"
       },
       "package": "com.isieco.report",
       "permissions": [

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
+import { FeedbackBanner } from '../src/ui/FeedbackBanner';
 import { useMobileAuth } from '../src/features/auth/mobile-auth-context';
 
 export default function NoMobileAccessScreen() {
@@ -42,33 +43,26 @@ export default function NoMobileAccessScreen() {
   return (
     <AuthScreenFrame
       eyebrow="Accès mobile"
-      title="Cet espace n’est pas activé."
-      description="Votre compte est authentifié, mais aucune habilitation citoyen ou agent de terrain active ne permet d’ouvrir les parcours mobiles."
+      title="Espace non activé"
+      description="Votre compte est authentifié, mais aucune habilitation citoyen ou agent de terrain active n’est associée."
     >
-      <View className="rounded-2xl border border-status-warning/20 bg-status-warning/5 p-4">
-        <Text className="text-xs font-extrabold text-ink-900">
-          Pourquoi cet écran apparaît-il ?
-        </Text>
-        <Text className="mt-2 text-xs leading-5 text-ink-600">
-          Les habilitations de gestion et de supervision sont accessibles depuis le back-office Web.
-          Pour les parcours mobiles, contactez votre organisation afin de vérifier les rôles
-          associés à votre compte.
-        </Text>
-      </View>
+      <FeedbackBanner
+        tone="warning"
+        title="Accès réservé au web"
+        message="Les rôles d’administration et de supervision s’utilisent depuis la console Web. Contactez votre organisation pour un accès mobile."
+      />
 
       {error ? (
-        <View className="mt-4 rounded-xl border border-status-danger/20 bg-status-danger/5 p-3">
-          <Text accessibilityRole="alert" className="text-xs leading-5 text-status-danger">
-            {error}
-          </Text>
-        </View>
+        <Pressable className="mt-4">
+          <FeedbackBanner tone="error" message={error} />
+        </Pressable>
       ) : null}
 
       <Pressable
         accessibilityRole="button"
         disabled={refreshing || signingOut}
         onPress={() => void retryAccess()}
-        className="mt-5 min-h-[50px] items-center justify-center rounded-xl bg-brand-forest px-4 py-3 disabled:opacity-50"
+        className="mt-5 min-h-[50px] items-center justify-center rounded-2xl bg-brand-forest px-4 py-3 disabled:opacity-50"
       >
         <Text className="text-xs font-extrabold text-white">
           {refreshing ? 'Vérification…' : 'Vérifier mes accès'}
@@ -78,7 +72,7 @@ export default function NoMobileAccessScreen() {
         accessibilityRole="button"
         disabled={refreshing || signingOut}
         onPress={() => void handleSignOut()}
-        className="mt-3 min-h-[50px] items-center justify-center rounded-xl border border-line-strong bg-white px-4 py-3 disabled:opacity-50"
+        className="mt-3 min-h-[50px] items-center justify-center rounded-2xl border border-line-strong bg-white px-4 py-3 disabled:opacity-50"
       >
         <Text className="text-xs font-extrabold text-ink-700">
           {signingOut ? 'Déconnexion…' : 'Se déconnecter'}

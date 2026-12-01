@@ -5,12 +5,12 @@ import {
   Alert,
   Linking,
   Pressable,
-  RefreshControl,
   ScrollView,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getAgentProfile,
   listMyTeams,
@@ -20,9 +20,19 @@ import {
   type TeamAssignment,
   type TeamIntervention,
 } from '../../src/features/interventions/agent-api';
-import { dateLabel } from '../../src/features/reports/report-format';
+import { requestCurrentForegroundCoordinates } from '../../src/features/media/mobile-media';
 import { FeedbackBanner } from '../../src/ui/FeedbackBanner';
+import { AppIcon } from '../../src/ui/Icon';
+import {
+  InteractiveMap,
+  type MapCoordinates,
+  type MapMarkerItem,
+  type MapPinTone,
+} from '../../src/ui/InteractiveMap';
 import { StatusBadge, type StatusTone } from '../../src/ui/StatusBadge';
+import { tapHaptic } from '../../src/ui/haptics';
+import { DAKAR_CENTER, toValidCoordinates } from '../../src/features/map/coordinates';
+import { CARD_SHADOW, COLORS, FONTS } from '../../src/ui/theme';
 
 type MissionState =
   | 'TO_ACCEPT'
@@ -72,44 +82,40 @@ function missionState(
 function missionPresentation(state: MissionState): {
   label: string;
   tone: StatusTone;
-  action: string;
+  pinTone: MapPinTone;
 } {
-  const values: Record<MissionState, { label: string; tone: StatusTone; action: string }> = {
-    TO_ACCEPT: { label: 'À accepter', tone: 'warning', action: 'Répondre à l’affectation' },
-    TO_START: { label: 'À démarrer', tone: 'info', action: 'Démarrer l’intervention' },
-    IN_PROGRESS: { label: 'En cours', tone: 'brand', action: 'Consulter l’intervention' },
-    TO_VERIFY: { label: 'À vérifier', tone: 'info', action: 'Consulter le compte rendu' },
-    RESTART: { label: 'Reprise demandée', tone: 'warning', action: 'Consulter la reprise' },
-    RESOLVED: { label: 'Vérification validée', tone: 'success', action: 'Consulter la résolution' },
-    REFUSED: { label: 'Refusée', tone: 'danger', action: 'Aucune action attendue' },
+  const values: Record<MissionState, { label: string; tone: StatusTone; pinTone: MapPinTone }> = {
+    TO_ACCEPT: { label: 'À accepter', tone: 'warning', pinTone: 'amber' },
+    TO_START: { label: 'À démarrer', tone: 'info', pinTone: 'sky' },
+    IN_PROGRESS: { label: 'En cours', tone: 'brand', pinTone: 'emerald' },
+    TO_VERIFY: { label: 'À vérifier', tone: 'info', pinTone: 'indigo' },
+    RESTART: { label: 'Reprise demandée', tone: 'warning', pinTone: 'orange' },
+    RESOLVED: { label: 'Validée', tone: 'success', pinTone: 'emerald' },
+    REFUSED: { label: 'Refusée', tone: 'danger', pinTone: 'rose' },
   };
   return values[state];
 }
 
-function coordinatesFor(
-  assignment: TeamAssignment,
-): { latitude: number; longitude: number } | null {
-  const latitude =
-    assignment.contenuDossier.dossier.latitude === null
-      ? Number.NaN
-      : Number(assignment.contenuDossier.dossier.latitude);
-  const longitude =
-    assignment.contenuDossier.dossier.longitude === null
-      ? Number.NaN
-      : Number(assignment.contenuDossier.dossier.longitude);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
-  return { latitude, longitude };
+function coordinatesFor(assignment: TeamAssignment): MapCoordinates | null {
+  return toValidCoordinates(
+    assignment.contenuDossier.dossier.latitude,
+    assignment.contenuDossier.dossier.longitude,
+  );
 }
 
 export default function AgentMapScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [teams, setTeams] = useState<AgentTeam[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState('ALL');
   const [assignments, setAssignments] = useState<TeamAssignment[]>([]);
   const [interventions, setInterventions] = useState<TeamIntervention[]>([]);
   const [filter, setFilter] = useState<MapFilter>('ALL');
   const [selectedMissionId, setSelectedMissionId] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<MapCoordinates | null>(null);
+  const [mapHeight, setMapHeight] = useState(380);
+  const [showUnlocatedSheet, setShowUnlocatedSheet] = useState(false);
+  const [gpsBusy, setGpsBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -141,10 +147,12 @@ export default function AgentMapScreen() {
       const uniqueAssignments = new Map<string, TeamAssignment>();
       const uniqueInterventions = new Map<string, TeamIntervention>();
       for (const result of results) {
-        for (const assignment of result.teamAssignments)
+        for (const assignment of result.teamAssignments) {
           uniqueAssignments.set(assignment.idAffectation, assignment);
-        for (const intervention of result.teamInterventions)
+        }
+        for (const intervention of result.teamInterventions) {
           uniqueInterventions.set(intervention.idIntervention, intervention);
+        }
       }
       setAssignments([...uniqueAssignments.values()]);
       setInterventions([...uniqueInterventions.values()]);
@@ -161,6 +169,22 @@ export default function AgentMapScreen() {
     }, [load]),
   );
 
+  async function locateAgent() {
+    tapHaptic();
+    setGpsBusy(true);
+    try {
+      const pos = await requestCurrentForegroundCoordinates();
+      setUserLocation({ latitude: pos.latitude, longitude: pos.longitude });
+    } catch (reason) {
+      Alert.alert(
+        'Position GPS indisponible',
+        reason instanceof Error ? reason.message : 'Vérifiez les autorisations de localisation.',
+      );
+    } finally {
+      setGpsBusy(false);
+    }
+  }
+
   const teamFiltered = useMemo(
     () =>
       assignments.filter(
@@ -176,8 +200,9 @@ export default function AgentMapScreen() {
           const state = missionState(assignment, latestByAssignment.get(assignment.idAffectation));
           if (state === 'REFUSED') return false;
           if (filter === 'ALL') return true;
-          if (filter === 'ACTION')
+          if (filter === 'ACTION') {
             return state === 'TO_ACCEPT' || state === 'TO_START' || state === 'RESTART';
+          }
           if (filter === 'IN_PROGRESS') return state === 'IN_PROGRESS';
           if (filter === 'TO_VERIFY') return state === 'TO_VERIFY';
           return state === 'RESOLVED';
@@ -209,6 +234,7 @@ export default function AgentMapScreen() {
     () => filtered.filter((assignment) => coordinatesFor(assignment) === null),
     [filtered],
   );
+
   const selectedAssignment = useMemo(
     () =>
       located.find((assignment) => assignment.idAffectation === selectedMissionId) ??
@@ -216,6 +242,32 @@ export default function AgentMapScreen() {
       null,
     [located, selectedMissionId],
   );
+
+  const mapMarkers = useMemo<MapMarkerItem[]>(() => {
+    return located.flatMap((assignment) => {
+      const coords = coordinatesFor(assignment);
+      if (!coords) return [];
+      const state = missionState(assignment, latestByAssignment.get(assignment.idAffectation));
+      const presentation = missionPresentation(state);
+      return [
+        {
+          id: assignment.idAffectation,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          tone: presentation.pinTone,
+        },
+      ];
+    });
+  }, [located, latestByAssignment]);
+
+  const mapCenter = useMemo<MapCoordinates>(() => {
+    if (userLocation) return userLocation;
+    if (selectedAssignment) {
+      const c = coordinatesFor(selectedAssignment);
+      if (c) return c;
+    }
+    return DAKAR_CENTER;
+  }, [userLocation, selectedAssignment]);
 
   const counts = useMemo(() => {
     const result: Record<MapFilter, number> = {
@@ -238,13 +290,14 @@ export default function AgentMapScreen() {
   }, [teamFiltered, latestByAssignment]);
 
   function openMission(assignment: TeamAssignment) {
+    tapHaptic();
     router.push({
       pathname: '/(agent)/missions/[id]',
       params: { id: assignment.idAffectation, teamId: assignment.idEquipe },
     });
   }
 
-  async function openOpenStreetMap(assignment: TeamAssignment) {
+  async function openExternalNavigation(assignment: TeamAssignment) {
     const coordinate = coordinatesFor(assignment);
     if (!coordinate) return;
     const { latitude, longitude } = coordinate;
@@ -257,274 +310,285 @@ export default function AgentMapScreen() {
   }
 
   return (
-    <View className="flex-1 bg-[#F8FAF9]">
-      {/* Top Header */}
-      <View className="flex-row items-center justify-between border-b border-line-subtle bg-white px-5 pb-3.5 pt-12">
-        <TouchableOpacity
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(agent)/home'))}
-          className="flex-row items-center gap-2"
-        >
-          <Text className="text-base font-bold text-ink-700">←</Text>
-          <Text className="text-base font-extrabold text-ink-900">Carte des missions</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={() => void load()}
-          className="h-8 w-8 items-center justify-center rounded-full bg-surface-base"
-        >
-          <Text className="text-xs">🔄</Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView
-        className="flex-1"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 60 }}
-        refreshControl={
-          <RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor="#174C3D" />
-        }
+    <View className="flex-1 bg-[#F4F6F4]">
+      {/* Top Header + Filter Chips */}
+      <View
+        className="border-b border-line-subtle bg-white px-5 pb-3"
+        style={{ paddingTop: Math.max(insets.top + 8, 44) }}
       >
-        {/* Banner with stats */}
-        <View className="overflow-hidden rounded-3xl bg-[#0A261E] p-5 shadow-sm">
-          <Text className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-300">
-            Cartographie d’intervention
-          </Text>
-          <Text className="mt-1 text-xl font-extrabold text-white">Localisation des dépôts</Text>
-          <View className="mt-4 flex-row gap-2.5">
-            <View className="flex-1 rounded-2xl bg-white/10 p-3">
-              <Text className="text-xl font-extrabold text-emerald-300">{located.length}</Text>
-              <Text className="mt-0.5 text-[10px] font-bold text-white/70">Avec GPS</Text>
-            </View>
-            <View className="flex-1 rounded-2xl bg-white/10 p-3">
-              <Text className="text-xl font-extrabold text-amber-300">
-                {withoutCoordinates.length}
-              </Text>
-              <Text className="mt-0.5 text-[10px] font-bold text-white/70">À repérer</Text>
-            </View>
-            <View className="flex-1 rounded-2xl bg-white/10 p-3">
-              <Text className="text-xl font-extrabold text-white">{counts.ACTION}</Text>
-              <Text className="mt-0.5 text-[10px] font-bold text-white/70">À traiter</Text>
-            </View>
+        <View className="flex-row items-center justify-between">
+          <View>
+            <Text style={{ fontFamily: FONTS.display, fontSize: 20, color: COLORS.ink900 }}>
+              Carte des missions
+            </Text>
+            <Text className="text-[11px] text-ink-500">
+              {located.length} localisée(s) • {withoutCoordinates.length} sans GPS
+            </Text>
+          </View>
+          <View className="flex-row items-center gap-2">
+            {withoutCoordinates.length > 0 ? (
+              <Pressable
+                onPress={() => setShowUnlocatedSheet((v) => !v)}
+                className="flex-row items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2"
+              >
+                <AppIcon name="alertTriangle" size={13} color="#B45309" />
+                <Text className="text-[11px] font-extrabold text-amber-900">
+                  {withoutCoordinates.length} sans GPS
+                </Text>
+              </Pressable>
+            ) : null}
+            <TouchableOpacity
+              onPress={() => void load()}
+              className="h-9 w-9 items-center justify-center rounded-xl border border-line-subtle bg-surface-base"
+            >
+              {loading ? (
+                <ActivityIndicator size="small" color={COLORS.forest} />
+              ) : (
+                <AppIcon name="refresh" size={16} color={COLORS.forest} />
+              )}
+            </TouchableOpacity>
           </View>
         </View>
 
-        {error && (
-          <View className="mt-4">
-            <FeedbackBanner tone="error" message={error} />
-          </View>
-        )}
-
-        {/* Team selector pills */}
-        {teams.length > 0 && (
-          <View className="mt-4">
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
-            >
-              <TouchableOpacity
-                onPress={() => setSelectedTeamId('ALL')}
-                className={`rounded-full px-4 py-2 ${
-                  selectedTeamId === 'ALL'
-                    ? 'bg-brand-forest'
-                    : 'border border-line-strong bg-white'
-                }`}
-              >
-                <Text
-                  className={`text-xs ${
-                    selectedTeamId === 'ALL' ? 'font-bold text-white' : 'font-semibold text-ink-700'
-                  }`}
-                >
-                  Toutes ({assignments.length})
-                </Text>
-              </TouchableOpacity>
-              {teams.map((t) => {
-                const isSel = selectedTeamId === t.idEquipe;
-                return (
-                  <TouchableOpacity
-                    key={t.idEquipe}
-                    onPress={() => setSelectedTeamId(t.idEquipe)}
-                    className={`rounded-full px-4 py-2 ${
-                      isSel ? 'bg-brand-forest' : 'border border-line-strong bg-white'
-                    }`}
-                  >
-                    <Text
-                      className={`text-xs ${
-                        isSel ? 'font-bold text-white' : 'font-semibold text-ink-700'
-                      }`}
-                    >
-                      {t.nomEquipe}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        )}
-
-        {/* Filter pills */}
-        <View className="mt-2">
+        {/* Team Switcher */}
+        {teams.length > 1 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 7, paddingVertical: 4 }}
+            contentContainerStyle={{ gap: 6, paddingTop: 10 }}
           >
-            {mapFilters.map((mf) => {
-              const active = filter === mf.key;
+            <TouchableOpacity
+              onPress={() => setSelectedTeamId('ALL')}
+              className={`rounded-full px-3.5 py-1.5 ${
+                selectedTeamId === 'ALL'
+                  ? 'bg-brand-forest'
+                  : 'border border-line-strong bg-surface-base'
+              }`}
+            >
+              <Text
+                className={`text-[11px] ${
+                  selectedTeamId === 'ALL'
+                    ? 'font-extrabold text-white'
+                    : 'font-semibold text-ink-700'
+                }`}
+              >
+                Toutes ({assignments.length})
+              </Text>
+            </TouchableOpacity>
+            {teams.map((t) => {
+              const isSel = selectedTeamId === t.idEquipe;
               return (
                 <TouchableOpacity
-                  key={mf.key}
-                  onPress={() => setFilter(mf.key)}
+                  key={t.idEquipe}
+                  onPress={() => setSelectedTeamId(t.idEquipe)}
                   className={`rounded-full px-3.5 py-1.5 ${
-                    active ? 'bg-brand-forest' : 'border border-line-subtle bg-white'
+                    isSel ? 'bg-brand-forest' : 'border border-line-strong bg-surface-base'
                   }`}
                 >
                   <Text
                     className={`text-[11px] ${
-                      active ? 'font-bold text-white' : 'font-medium text-ink-600'
+                      isSel ? 'font-extrabold text-white' : 'font-semibold text-ink-700'
                     }`}
                   >
-                    {mf.label} ({counts[mf.key]})
+                    {t.nomEquipe}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </ScrollView>
-        </View>
+        ) : null}
 
-        {/* Active Selected Location card */}
-        {selectedAssignment
-          ? (() => {
-              const coordinate = coordinatesFor(selectedAssignment);
-              const state = missionState(
-                selectedAssignment,
-                latestByAssignment.get(selectedAssignment.idAffectation),
-              );
-              const presentation = missionPresentation(state);
-              return (
-                <View className="mt-4 rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm">
-                  <View className="flex-row items-center justify-between">
-                    <View className="rounded-full bg-emerald-100 px-3 py-1">
-                      <Text className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-950">
-                        Point sélectionné
-                      </Text>
-                    </View>
-                    <StatusBadge label={presentation.label} tone={presentation.tone} />
-                  </View>
-
-                  <Text className="mt-3 text-base font-extrabold text-ink-900">
-                    {selectedAssignment.contenuDossier.typeDechet.libelle}
-                  </Text>
-                  <Text className="font-mono text-xs font-semibold text-ink-400">
-                    #{selectedAssignment.contenuDossier.dossier.referenceDossier}
-                  </Text>
-
-                  <Text className="mt-2 text-xs leading-5 text-ink-600">
-                    📍{' '}
-                    {selectedAssignment.contenuDossier.dossier.descriptionLocalisation ||
-                      'Repère non renseigné'}
-                  </Text>
-
-                  {coordinate && (
-                    <Text className="mt-0.5 font-mono text-[11px] text-emerald-800">
-                      GPS : {coordinate.latitude.toFixed(5)}, {coordinate.longitude.toFixed(5)}
-                    </Text>
-                  )}
-
-                  <View className="mt-4 flex-row gap-2.5 border-t border-line-subtle pt-3.5">
-                    <TouchableOpacity
-                      onPress={() => openMission(selectedAssignment)}
-                      className="flex-1 rounded-2xl border border-line-strong bg-white py-3"
-                    >
-                      <Text className="text-center text-xs font-bold text-ink-800">
-                        Détails de mission
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => void openOpenStreetMap(selectedAssignment)}
-                      className="flex-1 rounded-2xl bg-brand-forest py-3 shadow-sm"
-                    >
-                      <Text className="text-center text-xs font-extrabold text-white">
-                        🧭 Navigation GPS
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              );
-            })()
-          : null}
-
-        {/* Horizontal list of located sites */}
-        {located.length > 0 && (
-          <View className="mt-5">
-            <Text className="text-xs font-extrabold uppercase tracking-wider text-ink-400">
-              Sites géolocalisés ({located.length})
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 10, paddingVertical: 10 }}
-            >
-              {located.map((assignment) => {
-                const isSel = selectedAssignment?.idAffectation === assignment.idAffectation;
-                return (
-                  <TouchableOpacity
-                    key={assignment.idAffectation}
-                    onPress={() => setSelectedMissionId(assignment.idAffectation)}
-                    className={`w-64 rounded-2xl p-4 shadow-sm ${
-                      isSel
-                        ? 'border-2 border-brand-forest bg-emerald-50/50'
-                        : 'border border-line-subtle bg-white'
-                    }`}
-                  >
-                    <Text className="font-mono text-[11px] font-bold text-ink-400">
-                      {assignment.contenuDossier.dossier.referenceDossier}
-                    </Text>
-                    <Text className="mt-1 text-sm font-extrabold text-ink-900" numberOfLines={1}>
-                      {assignment.contenuDossier.typeDechet.libelle}
-                    </Text>
-                    <Text className="mt-1 text-xs text-ink-500" numberOfLines={1}>
-                      {assignment.contenuDossier.dossier.descriptionLocalisation ||
-                        'Adresse détectée'}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        )}
-
-        {/* List of missions without coordinates */}
-        {withoutCoordinates.length > 0 && (
-          <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
-            <Text className="text-sm font-extrabold text-ink-900">
-              Missions à localiser ({withoutCoordinates.length})
-            </Text>
-            <Text className="mt-0.5 text-xs text-ink-500">
-              Coordonnées GPS non précisées lors du signalement initial.
-            </Text>
-            <View className="mt-3 gap-2">
-              {withoutCoordinates.map((assignment) => (
-                <TouchableOpacity
-                  key={assignment.idAffectation}
-                  onPress={() => openMission(assignment)}
-                  className="flex-row items-center justify-between rounded-xl bg-surface-base p-3 border border-line-subtle"
+        {/* Status Filter Pills */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 6, paddingTop: 8 }}
+        >
+          {mapFilters.map((mf) => {
+            const active = filter === mf.key;
+            return (
+              <TouchableOpacity
+                key={mf.key}
+                onPress={() => {
+                  tapHaptic();
+                  setFilter(mf.key);
+                }}
+                className={`rounded-full px-3 py-1.5 ${
+                  active ? 'bg-brand-pine' : 'border border-line-subtle bg-surface-base'
+                }`}
+              >
+                <Text
+                  className={`text-[11px] ${
+                    active ? 'font-extrabold text-white' : 'font-semibold text-ink-600'
+                  }`}
                 >
-                  <View className="min-w-0 flex-1 pr-2">
-                    <Text className="text-xs font-bold text-ink-900">
-                      {assignment.contenuDossier.dossier.referenceDossier} •{' '}
-                      {assignment.contenuDossier.typeDechet.libelle}
-                    </Text>
-                    <Text className="text-[11px] text-ink-500" numberOfLines={1}>
-                      {assignment.contenuDossier.dossier.descriptionLocalisation ||
-                        'Repère textuel manquant'}
-                    </Text>
-                  </View>
-                  <Text className="text-xs font-bold text-brand-forest">→</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+                  {mf.label} ({counts[mf.key]})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {error ? (
+        <View className="px-4 pt-3">
+          <FeedbackBanner tone="error" message={error} />
+        </View>
+      ) : null}
+
+      {/* Unlocated missions drawer if toggled */}
+      {showUnlocatedSheet && withoutCoordinates.length > 0 ? (
+        <View
+          className="mx-3 mt-3 max-h-48 rounded-2xl border border-amber-200 bg-white p-3.5"
+          style={CARD_SHADOW}
+        >
+          <View className="flex-row items-center justify-between mb-2">
+            <Text className="text-xs font-extrabold text-ink-900">
+              Missions sans coordonnées GPS ({withoutCoordinates.length})
+            </Text>
+            <Pressable onPress={() => setShowUnlocatedSheet(false)}>
+              <AppIcon name="close" size={16} color={COLORS.ink400} />
+            </Pressable>
           </View>
-        )}
-      </ScrollView>
+          <ScrollView>
+            {withoutCoordinates.map((a) => (
+              <TouchableOpacity
+                key={a.idAffectation}
+                onPress={() => openMission(a)}
+                className="flex-row items-center justify-between border-t border-line-subtle py-2.5"
+              >
+                <View className="min-w-0 flex-1 pr-2">
+                  <Text className="text-xs font-bold text-ink-900" numberOfLines={1}>
+                    {a.contenuDossier.dossier.referenceDossier} •{' '}
+                    {a.contenuDossier.typeDechet.libelle}
+                  </Text>
+                  <Text className="text-[11px] text-ink-500" numberOfLines={1}>
+                    {a.contenuDossier.dossier.descriptionLocalisation || 'Repère textuel manquant'}
+                  </Text>
+                </View>
+                <AppIcon name="chevronRight" size={16} color={COLORS.forest} />
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {/* REAL INTERACTIVE AGENT MAP */}
+      <View
+        className="flex-1 p-3 relative"
+        onLayout={(e) => {
+          const h = Math.round(e.nativeEvent.layout.height) - 24;
+          if (h > 200) setMapHeight(h);
+        }}
+      >
+        <InteractiveMap
+          center={mapCenter}
+          zoom={12}
+          height={mapHeight}
+          fitMarkers={!userLocation && mapMarkers.length > 0}
+          markers={mapMarkers}
+          selectedMarkerId={selectedAssignment?.idAffectation ?? null}
+          userLocation={userLocation}
+          onSelectMarker={(id) => setSelectedMissionId(id)}
+          onRequestGps={() => void locateAgent()}
+          gpsLoading={gpsBusy}
+          accessibilityLabel="Carte interactive des missions terrain"
+        />
+
+        {/* Selected Mission Floating Bottom Card */}
+        {selectedAssignment ? (
+          (() => {
+            const state = missionState(
+              selectedAssignment,
+              latestByAssignment.get(selectedAssignment.idAffectation),
+            );
+            const presentation = missionPresentation(state);
+            const coords = coordinatesFor(selectedAssignment);
+            return (
+              <View
+                style={{
+                  position: 'absolute',
+                  bottom: 22,
+                  left: 22,
+                  right: 22,
+                  borderRadius: 24,
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 1,
+                  borderColor: '#E4EBE6',
+                  padding: 16,
+                  ...CARD_SHADOW,
+                }}
+              >
+                <View className="flex-row items-center justify-between">
+                  <StatusBadge label={presentation.label} tone={presentation.tone} />
+                  <Text className="font-mono text-[11px] font-bold text-ink-400">
+                    {selectedAssignment.contenuDossier.dossier.referenceDossier}
+                  </Text>
+                </View>
+
+                <Text
+                  style={{
+                    fontFamily: FONTS.heading,
+                    fontSize: 16,
+                    color: COLORS.ink900,
+                    marginTop: 8,
+                  }}
+                  numberOfLines={1}
+                >
+                  {selectedAssignment.contenuDossier.typeDechet.libelle}
+                </Text>
+
+                <View className="mt-1 flex-row items-center gap-1.5">
+                  <AppIcon name="pin" size={13} color={COLORS.forest} />
+                  <Text className="flex-1 text-xs text-ink-500" numberOfLines={1}>
+                    {selectedAssignment.contenuDossier.dossier.descriptionLocalisation ||
+                      (coords
+                        ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+                        : 'Secteur affecté')}
+                  </Text>
+                </View>
+
+                <View className="mt-3.5 flex-row gap-2.5">
+                  <TouchableOpacity
+                    onPress={() => openMission(selectedAssignment)}
+                    className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-base py-2.5"
+                  >
+                    <AppIcon name="list" size={14} color={COLORS.ink900} />
+                    <Text className="text-xs font-extrabold text-ink-900">Détails</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => void openExternalNavigation(selectedAssignment)}
+                    className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-brand-forest py-2.5"
+                  >
+                    <AppIcon name="navigation" size={14} color="#FFFFFF" />
+                    <Text className="text-xs font-extrabold text-white">Itinéraire</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })()
+        ) : !loading ? (
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 24,
+              left: 24,
+              right: 24,
+              borderRadius: 20,
+              backgroundColor: 'rgba(255,255,255,0.95)',
+              borderWidth: 1,
+              borderColor: '#E4EBE6',
+              padding: 14,
+              alignItems: 'center',
+              ...CARD_SHADOW,
+            }}
+          >
+            <Text className="text-xs font-bold text-ink-700">
+              Aucune mission géolocalisée pour ce filtre
+            </Text>
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }

@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { supabase } from '../src/lib/supabase';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
-
-const inputClass =
-  'mt-1.5 min-h-[48px] rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-sm text-slate-900';
+import { FeedbackBanner } from '../src/ui/FeedbackBanner';
+import { AppIcon } from '../src/ui/Icon';
+import { tapHaptic } from '../src/ui/haptics';
+import { COLORS } from '../src/ui/theme';
 
 export default function SignUpScreen() {
   const router = useRouter();
@@ -25,8 +27,10 @@ export default function SignUpScreen() {
       prenom.trim().length < 2 ||
       !email.trim() ||
       password.length < 8
-    )
+    ) {
       return;
+    }
+    tapHaptic();
     setError(null);
     setMessage(null);
     setBusy(true);
@@ -42,7 +46,7 @@ export default function SignUpScreen() {
           (authError as { code?: string }).code === 'over_email_send_rate_limit'
         ) {
           setError(
-            "Limite d'envoi d'e-mails atteinte sur le serveur Supabase. Veuillez patienter quelques instants ou utiliser un compte de test.",
+            "Limite d'envoi d'e-mails atteinte sur le serveur Supabase. Veuillez patienter quelques instants.",
           );
         } else if (
           authError.message?.toLowerCase().includes('already registered') ||
@@ -78,102 +82,126 @@ export default function SignUpScreen() {
 
   return (
     <AuthScreenFrame
+      eyebrow="Inscription citoyenne"
       title="Créer un compte"
-      description="Participez à la propreté de votre ville en signalant les dépôts sauvages."
+      description="Rejoignez le réseau citoyen pour signaler les dépôts sauvages et suivre les interventions."
     >
       <View className="flex-row gap-3">
         <View className="flex-1">
-          <Text className="text-xs font-bold uppercase tracking-wider text-slate-700">Prénom</Text>
-          <TextInput
-            autoCapitalize="words"
-            className={inputClass}
-            onChangeText={setPrenom}
-            placeholder="Fatou"
-            placeholderTextColor="#94A3B8"
-            value={prenom}
-          />
+          <Text className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
+            Prénom
+          </Text>
+          <View className="mt-2 min-h-[48px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3">
+            <AppIcon name="user" size={16} color={COLORS.ink400} />
+            <TextInput
+              autoCapitalize="words"
+              className="ml-2 flex-1 py-2.5 text-sm text-ink-900"
+              onChangeText={setPrenom}
+              placeholder="Fatou"
+              placeholderTextColor={COLORS.ink400}
+              value={prenom}
+            />
+          </View>
         </View>
         <View className="flex-1">
-          <Text className="text-xs font-bold uppercase tracking-wider text-slate-700">Nom</Text>
+          <Text className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
+            Nom
+          </Text>
+          <View className="mt-2 min-h-[48px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3">
+            <TextInput
+              autoCapitalize="words"
+              className="flex-1 py-2.5 text-sm text-ink-900"
+              onChangeText={setNom}
+              placeholder="Diallo"
+              placeholderTextColor={COLORS.ink400}
+              value={nom}
+            />
+          </View>
+        </View>
+      </View>
+
+      <View className="mt-4">
+        <Text className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
+          Adresse e-mail
+        </Text>
+        <View className="mt-2 min-h-[50px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3.5">
+          <AppIcon name="mail" size={17} color={COLORS.ink400} />
           <TextInput
-            autoCapitalize="words"
-            className={inputClass}
-            onChangeText={setNom}
-            placeholder="Diallo"
-            placeholderTextColor="#94A3B8"
-            value={nom}
+            autoCapitalize="none"
+            autoComplete="email"
+            className="ml-2.5 flex-1 py-3 text-sm text-ink-900"
+            keyboardType="email-address"
+            onChangeText={setEmail}
+            placeholder="nom@exemple.sn"
+            placeholderTextColor={COLORS.ink400}
+            value={email}
           />
         </View>
       </View>
 
       <View className="mt-4">
-        <Text className="text-xs font-bold uppercase tracking-wider text-slate-700">
-          Adresse e-mail
+        <Text className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
+          Mot de passe
         </Text>
-        <TextInput
-          autoCapitalize="none"
-          autoComplete="email"
-          className={inputClass}
-          keyboardType="email-address"
-          onChangeText={setEmail}
-          placeholder="nom@exemple.com"
-          placeholderTextColor="#94A3B8"
-          value={email}
-        />
-      </View>
-
-      <View className="mt-4">
-        <View className="flex-row items-center justify-between">
-          <Text className="text-xs font-bold uppercase tracking-wider text-slate-700">
-            Mot de passe
-          </Text>
-          <Pressable onPress={() => setShowPassword(!showPassword)} hitSlop={8}>
-            <Text className="text-xs font-bold text-emerald-600">
-              {showPassword ? 'Masquer' : 'Afficher'}
-            </Text>
+        <View className="mt-2 min-h-[50px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3.5">
+          <AppIcon name="lock" size={17} color={COLORS.ink400} />
+          <TextInput
+            autoCapitalize="none"
+            className="ml-2.5 flex-1 py-3 text-sm text-ink-900"
+            onChangeText={setPassword}
+            placeholder="8 caractères minimum"
+            placeholderTextColor={COLORS.ink400}
+            secureTextEntry={!showPassword}
+            value={password}
+          />
+          <Pressable onPress={() => setShowPassword(!showPassword)} hitSlop={10} className="pl-2">
+            <AppIcon name={showPassword ? 'eyeOff' : 'eye'} size={18} color={COLORS.forest} />
           </Pressable>
         </View>
-        <TextInput
-          autoCapitalize="none"
-          className={inputClass}
-          onChangeText={setPassword}
-          placeholder="8 caractères minimum"
-          placeholderTextColor="#94A3B8"
-          secureTextEntry={!showPassword}
-          value={password}
-        />
       </View>
 
       {error ? (
-        <View className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5">
-          <Text className="text-xs text-red-700">{error}</Text>
+        <View className="mt-4">
+          <FeedbackBanner tone="error" message={error} />
         </View>
       ) : null}
 
       {message ? (
-        <View className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
-          <Text className="text-xs text-emerald-800 font-medium">{message}</Text>
+        <View className="mt-4">
+          <FeedbackBanner tone="success" title="Compte créé" message={message} />
         </View>
       ) : null}
 
-      <Pressable
-        disabled={!canSubmit}
-        onPress={() => void handleSubmit()}
-        className={`mt-6 min-h-[50px] items-center justify-center rounded-xl bg-emerald-600 active:bg-emerald-700 shadow-sm ${
-          !canSubmit ? 'opacity-50' : ''
-        }`}
-      >
-        {busy ? (
-          <ActivityIndicator color="#FFFFFF" size="small" />
-        ) : (
-          <Text className="text-sm font-extrabold text-white">S'inscrire</Text>
-        )}
+      <Pressable disabled={!canSubmit} onPress={() => void handleSubmit()} className="mt-6">
+        <LinearGradient
+          colors={['#115E46', '#0A2E23']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={{
+            minHeight: 52,
+            borderRadius: 16,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            opacity: !canSubmit ? 0.5 : 1,
+          }}
+        >
+          {busy ? (
+            <ActivityIndicator color="#FFFFFF" size="small" />
+          ) : (
+            <>
+              <Text className="text-sm font-extrabold text-white">Créer mon compte</Text>
+              <AppIcon name="arrowRight" size={16} color="#6EE7B7" strokeWidth={2.4} />
+            </>
+          )}
+        </LinearGradient>
       </Pressable>
 
-      <View className="mt-6 items-center border-t border-slate-100 pt-5">
-        <Text className="text-xs text-slate-500">
-          Vous avez déjà un compte ?{' '}
-          <Link className="font-bold text-emerald-700" href="/sign-in">
+      <View className="mt-6 items-center border-t border-line-subtle pt-5">
+        <Text className="text-xs text-ink-500">
+          Déjà inscrit ?{' '}
+          <Link className="font-extrabold text-brand-forest" href="/sign-in">
             Se connecter
           </Link>
         </Text>

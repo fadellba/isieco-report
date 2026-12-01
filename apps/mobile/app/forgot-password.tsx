@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { supabase } from '../src/lib/supabase';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
-
-const inputClass =
-  'mt-2 min-h-[52px] rounded-2xl border border-line-strong bg-surface-base px-4 py-3.5 text-sm text-ink-900';
+import { FeedbackBanner } from '../src/ui/FeedbackBanner';
+import { AppIcon } from '../src/ui/Icon';
+import { COLORS } from '../src/ui/theme';
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
@@ -36,61 +37,85 @@ export default function ForgotPasswordScreen() {
 
   return (
     <AuthScreenFrame
-      eyebrow="Récupération de compte"
-      title="Retrouvez votre accès."
-      description="Recevez un lien temporaire pour choisir un nouveau mot de passe."
+      eyebrow="Récupération"
+      title="Mot de passe oublié"
+      description="Recevez un lien sécurisé par e-mail pour définir un nouveau mot de passe."
     >
       {sent ? (
-        <View className="rounded-2xl border border-status-success/20 bg-status-success/5 p-4">
-          <Text accessibilityRole="alert" className="text-sm font-extrabold text-status-success">
-            Vérifiez votre boîte e-mail.
-          </Text>
-          <Text className="mt-2 text-xs leading-5 text-ink-600">
-            Si cette adresse correspond à un compte, un message contenant un lien de
-            réinitialisation vient d’être envoyé. Consultez aussi vos courriers indésirables.
-          </Text>
-          <Link className="mt-4 text-xs font-extrabold text-brand-forest" href="/sign-in">
+        <View>
+          <FeedbackBanner
+            tone="success"
+            title="Vérifiez votre boîte e-mail"
+            message="Si cette adresse correspond à un compte, un message contenant un lien de réinitialisation vient d’être envoyé."
+          />
+          <Link
+            className="mt-5 text-center text-xs font-extrabold text-brand-forest"
+            href="/sign-in"
+          >
             Retour à la connexion
           </Link>
         </View>
       ) : (
         <>
-          <Text className="text-xs font-extrabold text-ink-700">Adresse e-mail</Text>
-          <TextInput
-            accessibilityLabel="Adresse e-mail"
-            autoCapitalize="none"
-            autoComplete="email"
-            autoCorrect={false}
-            className={inputClass}
-            keyboardType="email-address"
-            onChangeText={setEmail}
-            placeholder="nom@exemple.com"
-            placeholderTextColor="#8A968D"
-            returnKeyType="go"
-            textContentType="emailAddress"
-            value={email}
-          />
+          <Text className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
+            Adresse e-mail
+          </Text>
+          <View className="mt-2 min-h-[50px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3.5">
+            <AppIcon name="mail" size={17} color={COLORS.ink400} />
+            <TextInput
+              accessibilityLabel="Adresse e-mail"
+              autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect={false}
+              className="ml-2.5 flex-1 py-3 text-sm text-ink-900"
+              keyboardType="email-address"
+              onChangeText={setEmail}
+              placeholder="nom@organisation.sn"
+              placeholderTextColor={COLORS.ink400}
+              returnKeyType="go"
+              textContentType="emailAddress"
+              value={email}
+            />
+          </View>
           {error ? (
-            <View className="mt-4 rounded-2xl border border-status-danger/20 bg-status-danger/5 p-4">
-              <Text accessibilityRole="alert" className="text-xs leading-5 text-status-danger">
-                {error}
-              </Text>
+            <View className="mt-4">
+              <FeedbackBanner tone="error" message={error} />
             </View>
           ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ disabled: busy || !email.trim() }}
-            className="mt-6 min-h-[52px] items-center justify-center rounded-2xl bg-brand-forest px-5 py-4 disabled:opacity-50"
             disabled={busy || !email.trim()}
             onPress={() => void handleSubmit()}
+            className="mt-6"
           >
-            <Text className="text-sm font-extrabold text-white">
-              {busy ? 'Envoi en cours…' : 'Envoyer le lien'}
-            </Text>
+            <LinearGradient
+              colors={['#115E46', '#0A2E23']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{
+                minHeight: 52,
+                borderRadius: 16,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                opacity: busy || !email.trim() ? 0.5 : 1,
+              }}
+            >
+              {busy ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <>
+                  <AppIcon name="send" size={16} color="#6EE7B7" />
+                  <Text className="text-sm font-extrabold text-white">Envoyer le lien</Text>
+                </>
+              )}
+            </LinearGradient>
           </Pressable>
         </>
       )}
-      <View className="mt-6 flex-row flex-wrap items-center justify-center border-t border-line-subtle pt-5">
+      <View className="mt-6 flex-row justify-center border-t border-line-subtle pt-5">
         <Link className="text-xs font-extrabold text-brand-forest" href="/sign-in">
           Retour à la connexion
         </Link>

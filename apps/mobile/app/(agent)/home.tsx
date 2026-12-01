@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
@@ -8,6 +8,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../../src/features/auth/mobile-auth-context';
 import {
   listMyTeams,
@@ -16,10 +18,16 @@ import {
   type TeamAssignment,
   type TeamIntervention,
 } from '../../src/features/interventions/agent-api';
-import { BrandMark } from '../../src/ui/BrandMark';
+import { AppIcon } from '../../src/ui/Icon';
+import { InteractiveMap } from '../../src/ui/InteractiveMap';
+import { StatusBadge } from '../../src/ui/StatusBadge';
+import { tapHaptic } from '../../src/ui/haptics';
+import { toValidCoordinates } from '../../src/features/map/coordinates';
+import { CARD_SHADOW, COLORS, FONTS } from '../../src/ui/theme';
 
 export default function AgentHomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { profile } = useMobileAuth();
   const [assignments, setAssignments] = useState<TeamAssignment[]>([]);
   const [interventions, setInterventions] = useState<TeamIntervention[]>([]);
@@ -39,8 +47,12 @@ export default function AgentHomeScreen() {
         Promise.all(teams.map((team) => listTeamAssignments(team.idEquipe))),
         Promise.all(teams.map((team) => listTeamInterventions(team.idEquipe))),
       ]);
-      setAssignments(assignmentGroups.flat());
-      setInterventions(interventionGroups.flat());
+      const uniqueAssignments = new Map<string, TeamAssignment>();
+      const uniqueInterventions = new Map<string, TeamIntervention>();
+      for (const a of assignmentGroups.flat()) uniqueAssignments.set(a.idAffectation, a);
+      for (const i of interventionGroups.flat()) uniqueInterventions.set(i.idIntervention, i);
+      setAssignments([...uniqueAssignments.values()]);
+      setInterventions([...uniqueInterventions.values()]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible de charger vos missions.');
     } finally {
@@ -61,32 +73,52 @@ export default function AgentHomeScreen() {
   const inProgress = interventions.filter((item) => item.statutIntervention === 'EN_COURS').length;
   const completed = interventions.filter((item) => item.statutIntervention === 'SOUMISE').length;
 
-  const nextMission = assignments.find((item) => item.etatAffectation === 'ACTIVE');
-  const recentAssignments = assignments
-    .filter((item) => item.etatAffectation === 'ACTIVE')
-    .slice(0, 4);
+  const activeAssignments = useMemo(
+    () => assignments.filter((item) => item.etatAffectation === 'ACTIVE'),
+    [assignments],
+  );
+  const nextMission = activeAssignments[0];
+  const recentAssignments = activeAssignments.slice(0, 4);
+
+  const nextCoords = useMemo(
+    () =>
+      nextMission
+        ? toValidCoordinates(
+            nextMission.contenuDossier.dossier.latitude,
+            nextMission.contenuDossier.dossier.longitude,
+          )
+        : null,
+    [nextMission],
+  );
 
   const initials =
     [profile?.prenom?.[0], profile?.nom?.[0]].filter(Boolean).join('').toUpperCase() || 'AG';
 
   return (
-    <View className="flex-1 bg-[#F8FAF9]">
-      {/* Top Header matching Screen 5 in ref */}
-      <View className="flex-row items-center justify-between border-b border-line-subtle bg-white px-5 pb-3.5 pt-12">
-        <View className="flex-row items-center gap-3">
-          <View className="h-10 w-10 items-center justify-center rounded-2xl bg-brand-forest shadow-sm">
-            <Text className="text-xs font-extrabold text-white">{initials}</Text>
+    <View className="flex-1 bg-[#F4F6F4]">
+      {/* Top Header */}
+      <View
+        className="flex-row items-center justify-between border-b border-line-subtle bg-white px-5 pb-3.5"
+        style={{ paddingTop: Math.max(insets.top + 8, 44) }}
+      >
+        <View className="flex-row items-center gap-3 flex-1 pr-2">
+          <View className="h-10 w-10 items-center justify-center rounded-2xl bg-brand-pine">
+            <Text style={{ fontFamily: FONTS.display, fontSize: 13, color: '#FFFFFF' }}>
+              {initials}
+            </Text>
           </View>
-          <View>
+          <View className="min-w-0 flex-1">
             <View className="flex-row items-center gap-2">
-              <Text className="text-sm font-extrabold text-ink-900">
+              <Text className="text-sm font-extrabold text-ink-900" numberOfLines={1}>
                 Bonjour{profile?.prenom ? ` ${profile.prenom}` : ''}
               </Text>
-              <View className="rounded-full bg-emerald-100 px-2 py-0.5">
-                <Text className="text-[9px] font-extrabold text-emerald-800">Agent terrain</Text>
+              <View className="rounded-full bg-brand-mist px-2 py-0.5 border border-eco-100">
+                <Text className="text-[9px] font-extrabold uppercase text-brand-forest">
+                  Terrain
+                </Text>
               </View>
             </View>
-            <Text className="text-[11px] text-ink-400">Équipes de propreté urbaine</Text>
+            <Text className="text-[11px] text-ink-500">{teamCount} équipe(s) active(s)</Text>
           </View>
         </View>
 
@@ -94,184 +126,249 @@ export default function AgentHomeScreen() {
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Ouvrir les notifications"
-            onPress={() => router.push('/notifications')}
+            onPress={() => {
+              tapHaptic();
+              router.push('/notifications');
+            }}
             className="h-10 w-10 items-center justify-center rounded-2xl border border-line-subtle bg-white"
           >
-            <Text className="text-base">🔔</Text>
+            <AppIcon name="bell" size={18} color={COLORS.ink900} />
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => router.push('/(agent)/map')}
-            className="h-10 w-10 items-center justify-center rounded-2xl border border-emerald-100 bg-emerald-50"
+            accessibilityRole="button"
+            accessibilityLabel="Ouvrir la carte des missions"
+            onPress={() => {
+              tapHaptic();
+              router.push('/(agent)/map');
+            }}
+            className="h-10 w-10 items-center justify-center rounded-2xl border border-eco-100 bg-brand-mist"
           >
-            <Text className="text-base">🧭</Text>
+            <AppIcon name="map" size={18} color={COLORS.forest} />
           </TouchableOpacity>
         </View>
       </View>
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 60 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 44 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void load(true)}
-            tintColor="#174C3D"
+            tintColor={COLORS.forest}
           />
         }
       >
-        {/* Section title & Counters matching Screen 5 */}
-        <View className="flex-row items-center justify-between">
-          <View>
-            <Text className="text-2xl font-extrabold tracking-tight text-ink-900">
-              Mes missions
-            </Text>
-            <Text className="mt-0.5 text-xs text-ink-500">
-              {assignments.length} mission(s) répertoriée(s)
-            </Text>
+        {/* Executive Dark Pine Cockpit Banner */}
+        <LinearGradient
+          colors={['#08241B', '#0A2E23', '#115E46']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{ borderRadius: 28, padding: 20, ...CARD_SHADOW }}
+        >
+          <View className="flex-row items-center justify-between">
+            <View>
+              <Text className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-emerald-300">
+                Pilotage terrain
+              </Text>
+              <Text
+                style={{ fontFamily: FONTS.display, fontSize: 22, color: '#FFFFFF', marginTop: 2 }}
+              >
+                Mes missions
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => router.push('/(agent)/missions')}
+              className="flex-row items-center gap-1 rounded-full bg-white/15 px-3 py-1.5 border border-white/15"
+            >
+              <Text className="text-[11px] font-extrabold text-white">File complète</Text>
+              <AppIcon name="chevronRight" size={14} color="#6EE7B7" />
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity
-            onPress={() => router.push('/(agent)/missions')}
-            className="rounded-full bg-surface-base px-3 py-1.5 border border-line-subtle"
-          >
-            <Text className="text-xs font-bold text-brand-forest">Tout voir →</Text>
-          </TouchableOpacity>
-        </View>
 
-        {/* 3 Metric Pills */}
-        <View className="mt-4 flex-row gap-2.5">
-          <View className="flex-1 rounded-2xl border border-line-subtle bg-white p-3.5 shadow-sm">
-            <Text className="text-2xl font-extrabold text-amber-600">{pending}</Text>
-            <Text className="mt-1 text-[11px] font-bold text-ink-600">À accepter</Text>
+          <View className="mt-4 flex-row gap-2.5">
+            <View className="flex-1 rounded-2xl bg-white/10 px-3 py-3 border border-white/10">
+              <Text style={{ fontFamily: FONTS.display, fontSize: 22, color: '#FCD34D' }}>
+                {loading ? '—' : pending}
+              </Text>
+              <Text className="mt-0.5 text-[10px] font-bold text-white/75">À accepter</Text>
+            </View>
+            <View className="flex-1 rounded-2xl bg-white/10 px-3 py-3 border border-white/10">
+              <Text style={{ fontFamily: FONTS.display, fontSize: 22, color: '#6EE7B7' }}>
+                {loading ? '—' : inProgress}
+              </Text>
+              <Text className="mt-0.5 text-[10px] font-bold text-white/75">En cours</Text>
+            </View>
+            <View className="flex-1 rounded-2xl bg-white/10 px-3 py-3 border border-white/10">
+              <Text style={{ fontFamily: FONTS.display, fontSize: 22, color: '#FFFFFF' }}>
+                {loading ? '—' : completed}
+              </Text>
+              <Text className="mt-0.5 text-[10px] font-bold text-white/75">Soumises</Text>
+            </View>
           </View>
-          <View className="flex-1 rounded-2xl border border-line-subtle bg-white p-3.5 shadow-sm">
-            <Text className="text-2xl font-extrabold text-emerald-700">{inProgress}</Text>
-            <Text className="mt-1 text-[11px] font-bold text-ink-600">En cours</Text>
-          </View>
-          <View className="flex-1 rounded-2xl border border-line-subtle bg-white p-3.5 shadow-sm">
-            <Text className="text-2xl font-extrabold text-slate-700">{completed}</Text>
-            <Text className="mt-1 text-[11px] font-bold text-ink-600">Terminées</Text>
-          </View>
-        </View>
+        </LinearGradient>
 
-        {/* PROCHAINE MISSION HERO CARD (Matching Screen 5) */}
+        {error ? (
+          <View className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4">
+            <Text className="text-xs text-rose-800">{error}</Text>
+          </View>
+        ) : null}
+
+        {/* NEXT MISSION HERO CARD WITH MINI-MAP */}
         {nextMission ? (
-          <View className="mt-5 overflow-hidden rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
+          <View
+            className="mt-5 rounded-3xl border border-line-subtle bg-white p-5"
+            style={CARD_SHADOW}
+          >
             <View className="flex-row items-center justify-between">
-              <View className="rounded-full bg-emerald-100 px-3 py-1">
-                <Text className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-900">
-                  Prochaine intervention
-                </Text>
-              </View>
-              <Text className="font-mono text-xs font-bold text-ink-400">
+              <StatusBadge
+                label={
+                  nextMission.decisionEquipe === 'EN_ATTENTE'
+                    ? 'Affectation à décider'
+                    : 'Prochaine mission'
+                }
+                tone={nextMission.decisionEquipe === 'EN_ATTENTE' ? 'warning' : 'brand'}
+              />
+              <Text className="font-mono text-[11px] font-bold text-ink-400">
                 {nextMission.contenuDossier.dossier.referenceDossier}
               </Text>
             </View>
 
-            <View className="mt-4 flex-row items-center gap-4">
-              <View className="h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 border border-emerald-200">
-                <Text className="text-2xl">🚛</Text>
+            <View className="mt-3.5 flex-row items-center gap-3.5">
+              <View className="h-12 w-12 items-center justify-center rounded-2xl bg-brand-mist border border-eco-100">
+                <AppIcon name="truck" size={22} color={COLORS.forest} />
               </View>
               <View className="min-w-0 flex-1">
-                <Text className="text-base font-extrabold text-ink-900" numberOfLines={1}>
+                <Text
+                  style={{ fontFamily: FONTS.heading, fontSize: 16, color: COLORS.ink900 }}
+                  numberOfLines={1}
+                >
                   {nextMission.contenuDossier.typeDechet.libelle}
                 </Text>
-                <Text className="mt-0.5 text-xs text-ink-500">
-                  Équipe : {nextMission.equipe.nomEquipe}
+                <Text className="mt-0.5 text-xs text-ink-500" numberOfLines={1}>
+                  {nextMission.equipe.nomEquipe} •{' '}
+                  {nextMission.contenuDossier.dossier.descriptionLocalisation || 'Secteur assigné'}
                 </Text>
-                <View className="mt-2 flex-row gap-2">
-                  <View className="rounded-full bg-surface-base px-2.5 py-0.5 border border-line-subtle">
-                    <Text className="text-[10px] font-bold text-ink-600">
-                      {nextMission.decisionEquipe === 'EN_ATTENTE' ? 'À valider' : 'Prêt'}
-                    </Text>
-                  </View>
-                </View>
               </View>
             </View>
 
-            <View className="mt-4 flex-row gap-2.5 border-t border-line-subtle pt-3.5">
+            {nextCoords ? (
+              <View className="mt-4">
+                <InteractiveMap
+                  center={nextCoords}
+                  zoom={14}
+                  height={165}
+                  showZoomControls={false}
+                  showFitButton={false}
+                  markers={[
+                    {
+                      id: nextMission.idAffectation,
+                      latitude: nextCoords.latitude,
+                      longitude: nextCoords.longitude,
+                      tone: nextMission.decisionEquipe === 'EN_ATTENTE' ? 'amber' : 'emerald',
+                    },
+                  ]}
+                  onSelectMarker={() => router.push('/(agent)/map')}
+                  accessibilityLabel="Localisation de la prochaine intervention"
+                />
+              </View>
+            ) : null}
+
+            <View className="mt-4 flex-row gap-2.5">
               <TouchableOpacity
-                onPress={() =>
+                onPress={() => {
+                  tapHaptic();
                   router.push({
                     pathname: '/(agent)/missions/[id]',
                     params: { id: nextMission.idAffectation, teamId: nextMission.idEquipe },
-                  })
-                }
-                className="flex-1 rounded-2xl bg-brand-forest py-3 shadow-sm"
+                  });
+                }}
+                className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl bg-brand-forest py-3.5"
               >
-                <Text className="text-center text-xs font-extrabold text-white">
-                  Ouvrir la mission
-                </Text>
+                <Text className="text-xs font-extrabold text-white">Ouvrir la mission</Text>
+                <AppIcon name="arrowRight" size={14} color="#6EE7B7" />
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => router.push('/(agent)/map')}
-                className="rounded-2xl border border-line-strong bg-white px-4 py-3"
+                onPress={() => {
+                  tapHaptic();
+                  router.push('/(agent)/map');
+                }}
+                className="flex-row items-center justify-center gap-1.5 rounded-2xl border border-line-strong bg-surface-base px-4 py-3.5"
               >
-                <Text className="text-xs font-extrabold text-ink-800">🧭 Carte</Text>
+                <AppIcon name="map" size={15} color={COLORS.forest} />
+                <Text className="text-xs font-extrabold text-ink-900">Carte</Text>
               </TouchableOpacity>
             </View>
           </View>
         ) : null}
 
-        {/* RECENT MISSIONS LIST */}
+        {/* RECENT ASSIGNMENTS */}
         <View className="mt-6 flex-row items-center justify-between">
-          <Text className="text-sm font-extrabold text-ink-900">Toutes les affectations</Text>
-          <Text className="text-xs text-ink-400">{teamCount} équipe(s)</Text>
+          <Text style={{ fontFamily: FONTS.heading, fontSize: 16, color: COLORS.ink900 }}>
+            Affectations actives
+          </Text>
+          <TouchableOpacity onPress={() => router.push('/(agent)/missions')}>
+            <Text className="text-xs font-extrabold text-brand-forest">Tout voir →</Text>
+          </TouchableOpacity>
         </View>
 
-        {loading && (
-          <View className="mt-8 items-center py-6">
-            <ActivityIndicator size="small" color="#174C3D" />
-            <Text className="mt-3 text-xs text-ink-500">Chargement de vos missions...</Text>
+        {loading && !assignments.length ? (
+          <View className="mt-6 items-center py-6">
+            <ActivityIndicator size="small" color={COLORS.forest} />
+            <Text className="mt-3 text-xs text-ink-500">Chargement de vos missions…</Text>
           </View>
-        )}
+        ) : null}
 
-        {!loading && recentAssignments.length === 0 && (
-          <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-6 text-center">
-            <Text className="text-2xl">🌱</Text>
-            <Text className="mt-2 text-sm font-extrabold text-ink-900">
-              Aucune mission pour le moment
-            </Text>
-            <Text className="mt-1 text-xs text-ink-500">
-              Les affectations confiées à vos équipes s’afficheront dès leur attribution.
+        {!loading && recentAssignments.length === 0 ? (
+          <View
+            className="mt-4 items-center rounded-3xl border border-line-subtle bg-white p-7"
+            style={CARD_SHADOW}
+          >
+            <View className="h-12 w-12 items-center justify-center rounded-2xl bg-brand-mist">
+              <AppIcon name="truck" size={22} color={COLORS.forest} />
+            </View>
+            <Text className="mt-3 text-sm font-extrabold text-ink-900">Aucune mission active</Text>
+            <Text className="mt-1 text-center text-xs text-ink-500">
+              Les nouvelles affectations de vos équipes s’afficheront ici.
             </Text>
           </View>
-        )}
+        ) : null}
 
         <View className="mt-3 gap-2.5">
           {recentAssignments.map((item) => (
             <TouchableOpacity
               key={item.idAffectation}
-              onPress={() =>
+              onPress={() => {
+                tapHaptic();
                 router.push({
                   pathname: '/(agent)/missions/[id]',
                   params: { id: item.idAffectation, teamId: item.idEquipe },
-                })
-              }
-              className="rounded-2xl border border-line-subtle bg-white p-4 shadow-sm active:opacity-80"
+                });
+              }}
+              className="flex-row items-center justify-between rounded-2xl border border-line-subtle bg-white p-4"
+              style={CARD_SHADOW}
             >
-              <View className="flex-row items-center justify-between">
-                <Text className="font-mono text-xs font-bold text-ink-400">
-                  {item.contenuDossier.dossier.referenceDossier}
+              <View className="min-w-0 flex-1 pr-3">
+                <View className="flex-row items-center gap-2">
+                  <Text className="font-mono text-[10px] font-bold text-ink-400">
+                    {item.contenuDossier.dossier.referenceDossier}
+                  </Text>
+                  <StatusBadge
+                    label={item.decisionEquipe === 'EN_ATTENTE' ? 'À décider' : 'Acceptée'}
+                    tone={item.decisionEquipe === 'EN_ATTENTE' ? 'warning' : 'success'}
+                  />
+                </View>
+                <Text className="mt-1.5 text-sm font-extrabold text-ink-900" numberOfLines={1}>
+                  {item.contenuDossier.typeDechet.libelle}
                 </Text>
-                <View
-                  className={`rounded-full px-2.5 py-0.5 ${
-                    item.decisionEquipe === 'EN_ATTENTE' ? 'bg-amber-100' : 'bg-emerald-100'
-                  }`}
-                >
-                  <Text
-                    className={`text-[10px] font-extrabold ${
-                      item.decisionEquipe === 'EN_ATTENTE' ? 'text-amber-900' : 'text-emerald-900'
-                    }`}
-                  >
-                    {item.decisionEquipe === 'EN_ATTENTE' ? 'À accepter' : 'Acceptée'}
+                <View className="mt-1 flex-row items-center gap-1">
+                  <AppIcon name="pin" size={12} color={COLORS.ink400} />
+                  <Text className="flex-1 text-[11px] text-ink-500" numberOfLines={1}>
+                    {item.contenuDossier.dossier.descriptionLocalisation || item.equipe.nomEquipe}
                   </Text>
                 </View>
               </View>
-
-              <Text className="mt-1.5 text-sm font-extrabold text-ink-900">
-                {item.contenuDossier.typeDechet.libelle}
-              </Text>
-              <Text className="mt-0.5 text-xs text-ink-500">{item.equipe.nomEquipe}</Text>
+              <AppIcon name="chevronRight" size={18} color={COLORS.ink400} />
             </TouchableOpacity>
           ))}
         </View>

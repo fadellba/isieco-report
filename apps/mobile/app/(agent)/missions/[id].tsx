@@ -5,7 +5,6 @@ import {
   Alert,
   Image,
   Linking,
-  Pressable,
   RefreshControl,
   ScrollView,
   Text,
@@ -13,9 +12,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  getAgentProfile,
   getAgentAssignmentBrief,
+  getAgentProfile,
   getInterventionPhotoUrl,
   listMyTeams,
   listTeamAssignments,
@@ -38,13 +39,12 @@ import {
   type PreparedMobilePhoto,
 } from '../../../src/features/media/mobile-media';
 import { FeedbackBanner, type FeedbackTone } from '../../../src/ui/FeedbackBanner';
+import { AppIcon } from '../../../src/ui/Icon';
+import { InteractiveMap } from '../../../src/ui/InteractiveMap';
+import { toValidCoordinates } from '../../../src/features/map/coordinates';
 import { StatusBadge, type StatusTone } from '../../../src/ui/StatusBadge';
-
-const inputClass =
-  'mt-2 rounded-xl border border-line-strong bg-white px-4 py-3 text-sm text-ink-900';
-const primaryButton = 'rounded-2xl bg-brand-forest px-4 py-3.5 disabled:opacity-50 shadow-sm';
-const secondaryButton =
-  'rounded-2xl border border-line-strong bg-white px-4 py-3.5 disabled:opacity-50';
+import { successHaptic, tapHaptic } from '../../../src/ui/haptics';
+import { CARD_SHADOW, COLORS, FONTS } from '../../../src/ui/theme';
 
 type LoadedInterventionPhoto = TeamInterventionPhoto & { signedUrl: string };
 
@@ -54,7 +54,7 @@ function estimateLabel(value: string | null, unit: string | null = null): string
   const formatted = Number.isFinite(parsed)
     ? parsed.toLocaleString('fr-FR', { maximumFractionDigits: 3 })
     : value;
-  return unit ? `${formatted} ${unit}` : `${formatted} (unité non renseignée)`;
+  return unit ? `${formatted} ${unit}` : `${formatted}`;
 }
 
 function latestFor(id: string, items: TeamIntervention[]): TeamIntervention | undefined {
@@ -81,10 +81,12 @@ function statusFor(
   if (assignment.decisionEquipe === 'REFUSEE') return { label: 'Refusée', tone: 'danger' };
   if (!intervention) return { label: 'À démarrer', tone: 'info' };
   if (intervention.statutIntervention === 'EN_COURS') return { label: 'En cours', tone: 'brand' };
-  if (intervention.verification?.etatVerification === 'REPRISE')
+  if (intervention.verification?.etatVerification === 'REPRISE') {
     return { label: 'Reprise demandée', tone: 'warning' };
-  if (intervention.verification?.etatVerification === 'VALIDEE')
+  }
+  if (intervention.verification?.etatVerification === 'VALIDEE') {
     return { label: 'Validée', tone: 'success' };
+  }
   return { label: 'À vérifier', tone: 'info' };
 }
 
@@ -103,14 +105,14 @@ function nextFor(
   if (assignment.decisionEquipe === 'REFUSEE') {
     return {
       title: 'Aucune action attendue',
-      body: 'Cette affectation a été refusée. Le service responsable pourra organiser une nouvelle affectation.',
+      body: 'Cette affectation a été refusée. Le centre organisera une nouvelle affectation.',
       tone: 'warning',
     };
   }
   if (!intervention) {
     return {
-      title: 'Démarrer l’intervention',
-      body: 'L’affectation a été acceptée. Démarrez l’intervention lorsque votre équipe est sur place.',
+      title: 'Prêt à intervenir',
+      body: 'L’affectation a été acceptée. Démarrez l’intervention dès que votre équipe est sur site.',
       tone: 'info',
     };
   }
@@ -118,18 +120,18 @@ function nextFor(
     return author
       ? {
           title: 'Documenter l’intervention',
-          body: 'Ajoutez les preuves utiles puis transmettez le compte rendu. Un motif est obligatoire si le résultat est partiel.',
+          body: 'Ajoutez vos preuves photo puis transmettez le compte rendu terrain.',
           tone: 'info',
         }
       : {
           title: 'Intervention en cours',
-          body: 'Cette intervention a été démarrée par un autre équipier. Seul son auteur peut transmettre le compte rendu.',
+          body: 'Démarrée par un autre équipier. Seul l’auteur initial peut soumettre le compte rendu.',
           tone: 'warning',
         };
   }
   if (intervention.verification?.etatVerification === 'REPRISE') {
     return {
-      title: 'Effectuer la reprise',
+      title: 'Reprise demandée',
       body:
         intervention.verification.motif ||
         'Une vérification indépendante a demandé une nouvelle intervention.',
@@ -144,17 +146,19 @@ function nextFor(
     };
   }
   return {
-    title: 'Vérification indépendante en cours',
-    body: 'Le compte rendu a été transmis. La clôture finale est soumise à vérification.',
+    title: 'Vérification en cours',
+    body: 'Le compte rendu a été transmis pour contrôle et clôture.',
     tone: 'info',
   };
 }
 
 export default function AgentMissionDetailScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string; teamId: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const teamId = Array.isArray(params.teamId) ? params.teamId[0] : params.teamId;
+
   const [profile, setProfile] = useState<MobileAgentProfile | null>(null);
   const [teams, setTeams] = useState<AgentTeam[]>([]);
   const [assignment, setAssignment] = useState<TeamAssignment | null>(null);
@@ -164,7 +168,7 @@ export default function AgentMissionDetailScreen() {
   const [intervention, setIntervention] = useState<TeamIntervention>();
   const [proofPhotos, setProofPhotos] = useState<LoadedInterventionPhoto[]>([]);
   const [refusalReason, setRefusalReason] = useState('');
-  const [observation, setObservation] = useState('');
+  const [observation] = useState('');
   const [result, setResult] = useState<'TERMINEE' | 'PARTIELLE' | 'IMPOSSIBLE'>('TERMINEE');
   const [report, setReport] = useState('');
   const [exceptionReason, setExceptionReason] = useState('');
@@ -221,6 +225,7 @@ export default function AgentMissionDetailScreen() {
       setProfile(agent);
       setTeams(memberships);
       setAssignment(selected);
+
       try {
         const details = await getAgentAssignmentBrief(id);
         setBrief(details);
@@ -233,6 +238,7 @@ export default function AgentMissionDetailScreen() {
             : 'Impossible de charger les informations du signalement.',
         );
       }
+
       const currentIntervention = latestFor(id, interventions);
       setIntervention(currentIntervention);
       if (currentIntervention?.photos.length) {
@@ -249,16 +255,20 @@ export default function AgentMissionDetailScreen() {
             }
           }),
         );
-        setProofPhotos(signedPhotos.filter(
-          (photo): photo is LoadedInterventionPhoto => photo !== null,
-        ));
+        setProofPhotos(
+          signedPhotos.filter((photo): photo is LoadedInterventionPhoto => photo !== null),
+        );
       } else {
         setProofPhotos([]);
       }
     } catch (reason) {
       setAssignment(null);
       setBrief(null);
-      setBriefError(reason instanceof Error ? reason.message : 'Impossible de charger les informations du signalement.');
+      setBriefError(
+        reason instanceof Error
+          ? reason.message
+          : 'Impossible de charger les informations du signalement.',
+      );
       setIntervention(undefined);
       setProofPhotos([]);
       setError(reason instanceof Error ? reason.message : 'Impossible de charger la mission.');
@@ -279,7 +289,9 @@ export default function AgentMissionDetailScreen() {
       return;
     }
     if (briefLoading || !brief) {
-      setBriefError('Les informations du signalement ne sont pas disponibles. Actualisez la mission avant de répondre.');
+      setBriefError(
+        'Les informations du signalement ne sont pas disponibles. Actualisez la mission avant de répondre.',
+      );
       return;
     }
     if (decision === 'REFUSEE' && refusalReason.trim().length < 5) {
@@ -296,6 +308,7 @@ export default function AgentMissionDetailScreen() {
         decision === 'REFUSEE' ? refusalReason.trim() : undefined,
         observation.trim() || undefined,
       );
+      successHaptic();
       setNotice(
         decision === 'ACCEPTEE'
           ? 'Affectation acceptée. Vous pouvez maintenant démarrer l’intervention.'
@@ -321,11 +334,13 @@ export default function AgentMissionDetailScreen() {
 
   async function start() {
     if (!assignment) return;
+    tapHaptic();
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       await startIntervention(assignment.idAffectation);
+      successHaptic();
       setNotice('Intervention démarrée. Documentez les opérations sur le terrain.');
       setProof(null);
       setReport('');
@@ -373,11 +388,11 @@ export default function AgentMissionDetailScreen() {
         context,
         proofDescription.trim() || undefined,
       );
+      successHaptic();
       setProof(null);
       setProofContext('');
       setProofDescription('');
       setNotice('Preuve photo ajoutée avec succès.');
-      await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Échec de l’envoi de la preuve.');
     } finally {
@@ -418,6 +433,7 @@ export default function AgentMissionDetailScreen() {
         compteRendu: report.trim(),
         ...(exceptionReason.trim() ? { motifException: exceptionReason.trim() } : {}),
       });
+      successHaptic();
       setNotice('Compte rendu transmis. En attente de validation indépendante.');
       setReport('');
       setExceptionReason('');
@@ -432,12 +448,13 @@ export default function AgentMissionDetailScreen() {
 
   async function openNavigation() {
     const location = assignment?.contenuDossier.dossier;
-    if (!location || location.latitude === null || location.longitude === null) {
+    const coords = toValidCoordinates(location?.latitude, location?.longitude);
+    if (!coords) {
       setError('Coordonnées GPS absentes. Utilisez le repère textuel.');
       return;
     }
     try {
-      const target = encodeURIComponent(`${location.latitude},${location.longitude}`);
+      const target = encodeURIComponent(`${coords.latitude},${coords.longitude}`);
       await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${target}`);
     } catch {
       setError('Application de cartes indisponible.');
@@ -446,17 +463,19 @@ export default function AgentMissionDetailScreen() {
 
   if (loading && !assignment) {
     return (
-      <View className="flex-1 items-center justify-center bg-[#F8FAF9] px-8">
-        <ActivityIndicator color="#174C3D" size="large" />
-        <Text className="mt-4 text-xs font-semibold text-ink-500">Chargement de la mission...</Text>
+      <View className="flex-1 items-center justify-center bg-[#F4F6F4] px-8">
+        <ActivityIndicator color={COLORS.forest} size="large" />
+        <Text className="mt-4 text-xs font-semibold text-ink-500">Chargement de la mission…</Text>
       </View>
     );
   }
 
   if (!assignment) {
     return (
-      <View className="flex-1 justify-center bg-[#F8FAF9] px-6 py-10">
-        <Text className="text-xl font-extrabold text-ink-900">Mission indisponible</Text>
+      <View className="flex-1 justify-center bg-[#F4F6F4] px-6 py-10">
+        <Text style={{ fontFamily: FONTS.display, fontSize: 22, color: COLORS.ink900 }}>
+          Mission indisponible
+        </Text>
         <Text className="mt-2 text-xs text-ink-500">
           {error ?? 'Cette mission est introuvable.'}
         </Text>
@@ -471,6 +490,8 @@ export default function AgentMissionDetailScreen() {
   }
 
   const location = assignment.contenuDossier.dossier;
+  const gpsCoords = toValidCoordinates(location.latitude, location.longitude);
+
   const options = [
     { value: 'TERMINEE' as const, label: 'Terminée' },
     { value: 'PARTIELLE' as const, label: 'Partielle' },
@@ -478,38 +499,54 @@ export default function AgentMissionDetailScreen() {
   ];
 
   return (
-    <View className="flex-1 bg-[#F8FAF9]">
-      {/* Top Bar */}
-      <View className="flex-row items-center justify-between border-b border-line-subtle bg-white px-5 pb-3.5 pt-12">
-        <TouchableOpacity onPress={() => router.back()} className="flex-row items-center gap-2">
-          <Text className="text-base font-bold text-ink-700">←</Text>
-          <Text className="text-base font-extrabold text-ink-900">Détail de mission</Text>
+    <View className="flex-1 bg-[#F4F6F4]">
+      {/* Header */}
+      <View
+        className="flex-row items-center justify-between border-b border-line-subtle bg-white px-5 pb-3.5"
+        style={{ paddingTop: Math.max(insets.top + 8, 44) }}
+      >
+        <TouchableOpacity onPress={() => router.back()} className="flex-row items-center gap-2.5">
+          <View className="h-9 w-9 items-center justify-center rounded-xl bg-surface-base border border-line-subtle">
+            <AppIcon name="back" size={16} color={COLORS.ink900} />
+          </View>
+          <Text style={{ fontFamily: FONTS.heading, fontSize: 16, color: COLORS.ink900 }}>
+            Détail de mission
+          </Text>
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => void load()}
-          className="h-8 w-8 items-center justify-center rounded-full bg-surface-base"
+          className="h-9 w-9 items-center justify-center rounded-xl bg-surface-base border border-line-subtle"
         >
-          <Text className="text-xs">🔄</Text>
+          <AppIcon name="refresh" size={16} color={COLORS.forest} />
         </TouchableOpacity>
       </View>
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 60 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 56 }}
         refreshControl={
-          <RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor="#174C3D" />
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={() => void load()}
+            tintColor={COLORS.forest}
+          />
         }
       >
-        {/* Banner card */}
-        <View className="overflow-hidden rounded-3xl bg-[#0A261E] p-5 shadow-sm">
-          <Text className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-300">
+        {/* Hero Card */}
+        <LinearGradient
+          colors={['#08241B', '#0A2E23', '#115E46']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{ borderRadius: 26, padding: 20, ...CARD_SHADOW }}
+        >
+          <Text className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-emerald-300">
             Dossier d’intervention
           </Text>
-          <Text className="mt-1 text-2xl font-extrabold text-white">
+          <Text style={{ fontFamily: FONTS.display, fontSize: 22, color: '#FFFFFF', marginTop: 4 }}>
             {location.referenceDossier}
           </Text>
-          <Text className="mt-1 text-xs text-emerald-100">
-            {assignment.contenuDossier.typeDechet.libelle}
+          <Text className="mt-1 text-xs font-semibold text-emerald-100">
+            {assignment.contenuDossier.typeDechet.libelle} • {assignment.equipe.nomEquipe}
           </Text>
           <View className="mt-4 flex-row flex-wrap gap-2">
             {status ? <StatusBadge label={status.label} tone={status.tone} /> : null}
@@ -530,33 +567,81 @@ export default function AgentMissionDetailScreen() {
               }
             />
           </View>
-        </View>
+        </LinearGradient>
 
-        {error && (
+        {error ? (
           <View className="mt-4">
             <FeedbackBanner tone="error" message={error} />
           </View>
-        )}
-        {notice && (
+        ) : null}
+        {notice ? (
           <View className="mt-4">
             <FeedbackBanner tone="success" message={notice} />
           </View>
-        )}
-
-        {/* Next step notice */}
-        {next && (
+        ) : null}
+        {next ? (
           <View className="mt-4">
             <FeedbackBanner tone={next.tone} title={next.title} message={next.body} />
           </View>
-        )}
+        ) : null}
 
-        {/* Report context required before the team can respond */}
-        <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
-          <Text className="text-sm font-extrabold text-ink-900">Informations avant décision</Text>
+        {/* EMBEDDED INTERACTIVE MINI-MAP & NAVIGATION */}
+        <View
+          className="mt-4 rounded-3xl border border-line-subtle bg-white p-5"
+          style={CARD_SHADOW}
+        >
+          <View className="flex-row items-center justify-between mb-3">
+            <View className="flex-1 pr-2">
+              <Text className="text-sm font-extrabold text-ink-900">Site d’intervention</Text>
+              <Text className="mt-0.5 text-xs text-ink-500">
+                {location.descriptionLocalisation || 'Repère textuel non spécifié'}
+              </Text>
+            </View>
+            {gpsCoords ? <StatusBadge label="GPS actif" tone="success" /> : null}
+          </View>
+
+          {gpsCoords ? (
+            <View className="mb-3">
+              <InteractiveMap
+                center={gpsCoords}
+                zoom={15}
+                height={185}
+                showFitButton={false}
+                markers={[
+                  {
+                    id: assignment.idAffectation,
+                    latitude: gpsCoords.latitude,
+                    longitude: gpsCoords.longitude,
+                    tone: 'emerald',
+                  },
+                ]}
+                accessibilityLabel="Carte de localisation de la mission"
+              />
+            </View>
+          ) : null}
+
+          <TouchableOpacity
+            onPress={() => void openNavigation()}
+            disabled={!gpsCoords}
+            className="flex-row items-center justify-center gap-2 rounded-2xl border border-eco-100 bg-brand-mist py-3 disabled:opacity-50"
+          >
+            <AppIcon name="navigation" size={16} color={COLORS.forest} />
+            <Text className="text-xs font-extrabold text-brand-forest">
+              Ouvrir l’itinéraire GPS
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* REPORT CONTEXT BRIEF */}
+        <View
+          className="mt-4 rounded-3xl border border-line-subtle bg-white p-5"
+          style={CARD_SHADOW}
+        >
+          <Text className="text-sm font-extrabold text-ink-900">Détails du signalement source</Text>
           {briefLoading ? (
             <View className="mt-4 flex-row items-center gap-2">
-              <ActivityIndicator color="#174C3D" size="small" />
-              <Text className="text-xs text-ink-500">Chargement du signalement...</Text>
+              <ActivityIndicator color={COLORS.forest} size="small" />
+              <Text className="text-xs text-ink-500">Chargement des informations…</Text>
             </View>
           ) : briefError ? (
             <View className="mt-3">
@@ -570,30 +655,34 @@ export default function AgentMissionDetailScreen() {
             </View>
           ) : brief ? (
             <>
-              <Text className="mt-2 text-xs font-semibold text-ink-500">
-                Priorité : {brief.dossier.priorite}
-              </Text>
-              <Text className="mt-3 text-xs font-bold text-ink-700">Catégorie affectée</Text>
-              <Text className="mt-1 text-sm font-extrabold text-ink-900">
-                {brief.contenuDossier.typeDechet.libelle}
-              </Text>
-              <View className="mt-3 flex-row gap-2">
-                <View className="flex-1 rounded-2xl bg-surface-base p-3">
-                  <Text className="text-[10px] font-bold uppercase text-ink-400">Quantité estimée</Text>
+              <View className="mt-3 flex-row items-center justify-between">
+                <Text className="text-sm font-extrabold text-ink-900">
+                  {brief.contenuDossier.typeDechet.libelle}
+                </Text>
+                <StatusBadge label={`Priorité ${brief.dossier.priorite}`} tone="info" />
+              </View>
+
+              <View className="mt-3 flex-row gap-2.5">
+                <View className="flex-1 rounded-2xl bg-surface-base p-3 border border-line-subtle">
+                  <Text className="text-[10px] font-bold uppercase text-ink-400">Quantité</Text>
                   <Text className="mt-1 text-sm font-extrabold text-ink-900">
-                    {estimateLabel(brief.contenuDossier.quantiteEstimee, brief.contenuDossier.uniteQuantite)}
+                    {estimateLabel(
+                      brief.contenuDossier.quantiteEstimee,
+                      brief.contenuDossier.uniteQuantite,
+                    )}
                   </Text>
                 </View>
-                <View className="flex-1 rounded-2xl bg-surface-base p-3">
-                  <Text className="text-[10px] font-bold uppercase text-ink-400">Volume estimé</Text>
+                <View className="flex-1 rounded-2xl bg-surface-base p-3 border border-line-subtle">
+                  <Text className="text-[10px] font-bold uppercase text-ink-400">Volume</Text>
                   <Text className="mt-1 text-sm font-extrabold text-ink-900">
                     {estimateLabel(brief.contenuDossier.volumeEstime)}
                   </Text>
                 </View>
               </View>
+
               {brief.contenuDossier.remarque ? (
-                <View className="mt-3">
-                  <Text className="text-xs font-bold text-ink-700">Remarque sur le contenu</Text>
+                <View className="mt-3 rounded-2xl bg-surface-base p-3 border border-line-subtle">
+                  <Text className="text-xs font-bold text-ink-700">Consigne</Text>
                   <Text className="mt-1 text-xs leading-5 text-ink-600">
                     {brief.contenuDossier.remarque}
                   </Text>
@@ -601,112 +690,67 @@ export default function AgentMissionDetailScreen() {
               ) : null}
 
               <View className="mt-4 border-t border-line-subtle pt-4">
-                <Text className="text-xs font-extrabold uppercase tracking-wide text-ink-700">
-                  Signalement source
-                </Text>
-                <Text className="mt-2 text-xs leading-5 text-ink-600">
+                <Text className="text-xs leading-5 text-ink-600">
                   {brief.dossier.descriptionSynthese}
                 </Text>
-                {brief.signalements.length === 0 ? (
-                  <Text className="mt-3 text-xs text-ink-500">
-                    Aucun signalement source détaillé n’est rattaché à cette catégorie.
-                  </Text>
-                ) : (
-                  brief.signalements.map((report, index) => (
-                    <View key={report.idSignalement} className="mt-4 border-t border-line-subtle pt-4">
-                      <Text className="text-xs font-extrabold text-ink-800">
-                        Signalement {index + 1}
-                        {report.dateSoumission
-                          ? ` · ${new Date(report.dateSoumission).toLocaleDateString('fr-FR')}`
-                          : ''}
+                {brief.signalements.map((reportItem, index) => (
+                  <View
+                    key={reportItem.idSignalement}
+                    className="mt-4 border-t border-line-subtle pt-4"
+                  >
+                    <Text className="text-xs font-extrabold text-ink-900">
+                      Signalement {index + 1}
+                      {reportItem.dateSoumission
+                        ? ` • ${new Date(reportItem.dateSoumission).toLocaleDateString('fr-FR')}`
+                        : ''}
+                    </Text>
+                    {reportItem.description ? (
+                      <Text className="mt-1.5 text-xs leading-5 text-ink-600">
+                        {reportItem.description}
                       </Text>
-                      {report.description ? (
-                        <Text className="mt-2 text-xs leading-5 text-ink-600">{report.description}</Text>
-                      ) : (
-                        <Text className="mt-2 text-xs text-ink-500">Aucune description complémentaire.</Text>
-                      )}
-                      {report.contenus.map((content, contentIndex) => (
-                        <View key={contentIndex} className="mt-2 rounded-xl bg-surface-base p-3">
-                          <Text className="text-[11px] font-bold text-ink-700">
-                            {content.typeDechet.libelle}
-                          </Text>
-                          <Text className="mt-1 text-[11px] text-ink-600">
-                            Quantité : {estimateLabel(content.quantiteEstimee)}
-                            {'  ·  '}
-                            Volume : {estimateLabel(content.volumeEstime)}
-                          </Text>
-                          {content.remarque ? (
-                            <Text className="mt-1 text-[11px] leading-4 text-ink-500">
-                              {content.remarque}
-                            </Text>
-                          ) : null}
-                        </View>
-                      ))}
-                      {report.photos.length > 0 ? (
-                        <View className="mt-3 gap-3">
-                          {report.photos.map((photo) => (
-                            <View key={photo.idPhotoSignalement}>
-                              <Image
-                                source={{ uri: photo.signedUrl }}
-                                resizeMode="cover"
-                                accessibilityLabel={photo.description || 'Photo du signalement'}
-                                style={{ width: '100%', height: 190, borderRadius: 14, backgroundColor: '#E7EEEA' }}
-                              />
-                              <Text className="mt-1 text-[11px] text-ink-500">
-                                {photo.description || 'Photo jointe au signalement'}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      ) : (
-                        <Text className="mt-3 text-[11px] text-ink-500">
-                          Aucune photo consultable pour ce signalement.
-                        </Text>
-                      )}
-                    </View>
-                  ))
-                )}
+                    ) : null}
+                    {reportItem.photos.length > 0 ? (
+                      <View className="mt-3 gap-3">
+                        {reportItem.photos.map((photo) => (
+                          <View key={photo.idPhotoSignalement}>
+                            <Image
+                              source={{ uri: photo.signedUrl }}
+                              resizeMode="cover"
+                              accessibilityLabel={photo.description || 'Photo du signalement'}
+                              style={{
+                                width: '100%',
+                                height: 180,
+                                borderRadius: 16,
+                                backgroundColor: '#EBF0EC',
+                              }}
+                            />
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                ))}
               </View>
             </>
           ) : null}
         </View>
 
-        {/* Location & Navigation */}
-        <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
-          <Text className="text-sm font-extrabold text-ink-900">Localisation</Text>
-          <Text className="mt-2 text-xs leading-5 text-ink-700">
-            {location.descriptionLocalisation || 'Repère textuel non spécifié'}
-          </Text>
-          {location.latitude !== null && location.longitude !== null && (
-            <Text className="mt-1 font-mono text-[11px] text-ink-400">
-              GPS : {Number(location.latitude).toFixed(5)}, {Number(location.longitude).toFixed(5)}
-            </Text>
-          )}
-
-          <TouchableOpacity
-            onPress={() => void openNavigation()}
-            disabled={location.latitude === null || location.longitude === null}
-            className="mt-4 flex-row items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 py-3 disabled:opacity-50"
-          >
-            <Text className="text-xs font-extrabold text-brand-forest">
-              🧭 Ouvrir l’itinéraire GPS
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Respond to assignment */}
+        {/* TEAM DECISION */}
         {assignment.decisionEquipe === 'EN_ATTENTE' && !isTeamLeader ? (
           <View className="mt-4">
             <FeedbackBanner
               tone="warning"
               title="Décision réservée au chef d’équipe"
-              message="Vous pouvez consulter les informations de la mission. Le chef de votre équipe doit accepter ou refuser cette affectation."
+              message="Vous pouvez consulter les détails. Le chef d’équipe doit accepter ou refuser cette affectation."
             />
           </View>
         ) : null}
 
-        {assignment.decisionEquipe === 'EN_ATTENTE' && isTeamLeader && (
-          <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
+        {assignment.decisionEquipe === 'EN_ATTENTE' && isTeamLeader ? (
+          <View
+            className="mt-4 rounded-3xl border border-line-subtle bg-white p-5"
+            style={CARD_SHADOW}
+          >
             <Text className="text-sm font-extrabold text-ink-900">Répondre à l’affectation</Text>
             <Text className="mt-1 text-xs text-ink-500">
               Confirmez la prise en charge de cette mission par votre équipe.
@@ -717,84 +761,88 @@ export default function AgentMissionDetailScreen() {
               onChangeText={setRefusalReason}
               maxLength={2000}
               multiline
-              placeholder="Motif si refus (ex: équipement inadapté, indisponibilité)..."
-              placeholderTextColor="#94A3B8"
-              className="mt-3 min-h-[70px] rounded-xl border border-line-strong bg-white p-3 text-xs text-ink-900"
+              placeholder="Motif obligatoire en cas de refus…"
+              placeholderTextColor={COLORS.ink400}
+              className="mt-3 min-h-[70px] rounded-xl border border-line-strong bg-surface-base p-3 text-xs text-ink-900"
             />
 
             <View className="mt-4 flex-row gap-2.5">
               <TouchableOpacity
                 onPress={() => void respond('REFUSEE')}
-                disabled={busy || briefLoading || !brief}
+                disabled={busy}
                 className="flex-1 rounded-2xl border border-rose-300 bg-rose-50 py-3.5"
               >
-                <Text className="text-center text-xs font-bold text-rose-800">Refuser</Text>
+                <Text className="text-center text-xs font-extrabold text-rose-800">Refuser</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => void respond('ACCEPTEE')}
-                disabled={busy || briefLoading || !brief}
-                className="flex-1 rounded-2xl bg-brand-forest py-3.5 shadow-sm"
+                disabled={busy}
+                className="flex-1 rounded-2xl bg-brand-forest py-3.5"
               >
-                <Text className="text-center text-xs font-extrabold text-white">
-                  Accepter la mission
-                </Text>
+                <Text className="text-center text-xs font-extrabold text-white">Accepter</Text>
               </TouchableOpacity>
             </View>
           </View>
-        )}
+        ) : null}
 
-        {/* Start intervention button */}
-        {canStart && (
-          <View className="mt-4 rounded-3xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-sm">
-            <Text className="text-sm font-extrabold text-emerald-950">
-              {intervention ? 'Démarrer la reprise' : 'Prêt à intervenir'}
+        {/* START INTERVENTION */}
+        {canStart ? (
+          <View
+            className="mt-4 rounded-3xl border border-eco-100 bg-brand-mist p-5"
+            style={CARD_SHADOW}
+          >
+            <Text className="text-sm font-extrabold text-brand-pine">
+              {intervention ? 'Démarrer la reprise' : 'Démarrer l’intervention'}
             </Text>
-            <Text className="mt-1 text-xs leading-5 text-emerald-900">
-              Démarrez l’intervention sur place pour mesurer la durée et documenter vos opérations.
+            <Text className="mt-1 text-xs leading-5 text-ink-700">
+              Enregistrez le début de l’intervention sur site pour activer la documentation terrain.
             </Text>
             <TouchableOpacity
               onPress={() => void start()}
               disabled={busy}
-              className="mt-4 flex-row items-center justify-center gap-2 rounded-2xl bg-brand-forest py-4 shadow-sm"
+              className="mt-4 flex-row items-center justify-center gap-2 rounded-2xl bg-brand-forest py-4"
             >
+              <AppIcon name="play" size={16} color="#6EE7B7" />
               <Text className="text-sm font-extrabold text-white">
-                {busy ? 'Démarrage...' : '🚀 Démarrer l’intervention'}
+                {busy ? 'Démarrage…' : 'Démarrer sur place'}
               </Text>
             </TouchableOpacity>
           </View>
-        )}
+        ) : null}
 
-        {/* Intervention in progress: proof photos & report */}
-        {intervention?.statutIntervention === 'EN_COURS' && (
-          <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
+        {/* IN PROGRESS FORM */}
+        {intervention?.statutIntervention === 'EN_COURS' ? (
+          <View
+            className="mt-4 rounded-3xl border border-line-subtle bg-white p-5"
+            style={CARD_SHADOW}
+          >
             <Text className="text-sm font-extrabold text-ink-900">Intervention en cours</Text>
             {author ? (
               <>
-                {/* Proof photo upload */}
-                <View className="mt-4 rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/30 p-4">
-                  <Text className="text-xs font-extrabold text-ink-800">
+                <View className="mt-4 rounded-2xl border border-dashed border-eco-400/50 bg-brand-mist/40 p-4">
+                  <Text className="text-xs font-extrabold text-ink-900">
                     Preuve photo terrain (facultative)
                   </Text>
                   <View className="mt-2.5 flex-row gap-2">
                     <TouchableOpacity
                       onPress={() => void chooseProof('camera')}
                       disabled={photoBusy}
-                      className="flex-1 rounded-xl bg-brand-forest py-2.5"
+                      className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-brand-forest py-2.5"
                     >
-                      <Text className="text-center text-xs font-bold text-white">
-                        📷 Appareil photo
-                      </Text>
+                      <AppIcon name="camera" size={14} color="#FFFFFF" />
+                      <Text className="text-xs font-bold text-white">Photo</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => void chooseProof('gallery')}
                       disabled={photoBusy}
-                      className="flex-1 rounded-xl border border-line-strong bg-white py-2.5"
+                      className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-white py-2.5"
                     >
-                      <Text className="text-center text-xs font-bold text-ink-800">🖼️ Galerie</Text>
+                      <AppIcon name="gallery" size={14} color={COLORS.ink900} />
+                      <Text className="text-xs font-bold text-ink-900">Galerie</Text>
                     </TouchableOpacity>
                   </View>
 
-                  {proof && (
+                  {proof ? (
                     <View className="mt-3">
                       <Image
                         source={{ uri: proof.uri }}
@@ -805,8 +853,8 @@ export default function AgentMissionDetailScreen() {
                         value={proofContext}
                         onChangeText={setProofContext}
                         maxLength={100}
-                        placeholder="Contexte (ex: avant ramassage, après nettoyage)..."
-                        placeholderTextColor="#94A3B8"
+                        placeholder="Contexte (ex: après nettoyage complet)…"
+                        placeholderTextColor={COLORS.ink400}
                         className="mt-2 rounded-xl border border-line-strong bg-white px-3 py-2 text-xs text-ink-900"
                       />
                       <TouchableOpacity
@@ -815,14 +863,13 @@ export default function AgentMissionDetailScreen() {
                         className="mt-2.5 rounded-xl bg-brand-forest py-2.5"
                       >
                         <Text className="text-center text-xs font-extrabold text-white">
-                          {photoBusy ? 'Envoi...' : 'Transmettre la photo'}
+                          {photoBusy ? 'Envoi…' : 'Transmettre la preuve'}
                         </Text>
                       </TouchableOpacity>
                     </View>
-                  )}
+                  ) : null}
                 </View>
 
-                {/* Report form */}
                 <View className="mt-5 border-t border-line-subtle pt-4">
                   <Text className="text-sm font-extrabold text-ink-900">
                     Compte rendu d’intervention
@@ -833,9 +880,9 @@ export default function AgentMissionDetailScreen() {
                     maxLength={10000}
                     multiline
                     textAlignVertical="top"
-                    placeholder="Détaillez les actions réalisées, le volume collecté, etc. (min 20 caractères)..."
-                    placeholderTextColor="#94A3B8"
-                    className="mt-2.5 min-h-[110px] rounded-xl border border-line-strong bg-white p-3 text-xs text-ink-900"
+                    placeholder="Détaillez les actions réalisées (min. 20 caractères)…"
+                    placeholderTextColor={COLORS.ink400}
+                    className="mt-2.5 min-h-[110px] rounded-xl border border-line-strong bg-surface-base p-3 text-xs text-ink-900"
                   />
 
                   <Text className="mt-4 text-xs font-extrabold text-ink-800">
@@ -848,13 +895,13 @@ export default function AgentMissionDetailScreen() {
                         <TouchableOpacity
                           key={opt.value}
                           onPress={() => setResult(opt.value)}
-                          className={`flex-1 rounded-full py-2 ${
-                            sel ? 'bg-brand-forest' : 'border border-line-strong bg-white'
+                          className={`flex-1 rounded-full py-2.5 ${
+                            sel ? 'bg-brand-pine' : 'border border-line-strong bg-surface-base'
                           }`}
                         >
                           <Text
                             className={`text-center text-xs ${
-                              sel ? 'font-bold text-white' : 'font-medium text-ink-700'
+                              sel ? 'font-bold text-white' : 'font-semibold text-ink-700'
                             }`}
                           >
                             {opt.label}
@@ -864,47 +911,50 @@ export default function AgentMissionDetailScreen() {
                     })}
                   </View>
 
-                  {result !== 'TERMINEE' && (
+                  {result !== 'TERMINEE' ? (
                     <TextInput
                       value={exceptionReason}
                       onChangeText={setExceptionReason}
                       maxLength={2000}
                       multiline
-                      placeholder="Motif obligatoire si partiel ou impossible..."
-                      placeholderTextColor="#94A3B8"
-                      className="mt-3 min-h-[60px] rounded-xl border border-line-strong bg-white p-3 text-xs text-ink-900"
+                      placeholder="Motif obligatoire si partiel ou impossible…"
+                      placeholderTextColor={COLORS.ink400}
+                      className="mt-3 min-h-[60px] rounded-xl border border-line-strong bg-surface-base p-3 text-xs text-ink-900"
                     />
-                  )}
+                  ) : null}
 
                   <TouchableOpacity
                     onPress={confirmSubmit}
                     disabled={busy}
-                    className="mt-5 rounded-2xl bg-brand-forest py-4 shadow-sm"
+                    className="mt-5 flex-row items-center justify-center gap-2 rounded-2xl bg-brand-forest py-4"
                   >
+                    <AppIcon name="send" size={15} color="#6EE7B7" />
                     <Text className="text-center font-extrabold text-white text-sm">
-                      {busy ? 'Transmission...' : 'Transmettre le compte rendu'}
+                      {busy ? 'Transmission…' : 'Transmettre le compte rendu'}
                     </Text>
                   </TouchableOpacity>
                 </View>
               </>
             ) : (
               <Text className="mt-2 text-xs text-ink-500">
-                Intervention initiée par un équipier. Seul le déclarant initial valide le compte
-                rendu.
+                Intervention initiée par un équipier. Seul l’auteur initial soumet le compte rendu.
               </Text>
             )}
           </View>
-        )}
+        ) : null}
 
-        {proofPhotos.length > 0 && (
-          <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
+        {proofPhotos.length > 0 ? (
+          <View
+            className="mt-4 rounded-3xl border border-line-subtle bg-white p-5"
+            style={CARD_SHADOW}
+          >
             <Text className="text-sm font-extrabold text-ink-900">Preuves photo transmises</Text>
-            <Text className="mt-1 text-xs text-ink-500">
-              Les images sont privées et visibles temporairement après authentification.
-            </Text>
             <View className="mt-3 gap-3">
               {proofPhotos.map((photo) => (
-                <View key={photo.idPhotoIntervention} className="overflow-hidden rounded-2xl border border-line-subtle">
+                <View
+                  key={photo.idPhotoIntervention}
+                  className="overflow-hidden rounded-2xl border border-line-subtle"
+                >
                   <Image
                     source={{ uri: photo.signedUrl }}
                     resizeMode="cover"
@@ -923,28 +973,30 @@ export default function AgentMissionDetailScreen() {
               ))}
             </View>
           </View>
-        )}
+        ) : null}
 
-        {/* Submitted report summary */}
-        {intervention?.statutIntervention === 'SOUMISE' && (
-          <View className="mt-4 rounded-3xl border border-line-subtle bg-white p-5 shadow-sm">
-            <Text className="text-sm font-extrabold text-ink-900">Compte rendu d’intervention</Text>
-            <View className="mt-3 flex-row gap-2">
+        {intervention?.statutIntervention === 'SOUMISE' ? (
+          <View
+            className="mt-4 rounded-3xl border border-line-subtle bg-white p-5"
+            style={CARD_SHADOW}
+          >
+            <Text className="text-sm font-extrabold text-ink-900">Compte rendu transmis</Text>
+            <View className="mt-3">
               <StatusBadge
                 label={`Résultat : ${resultLabel(intervention.resultatIntervention)}`}
                 tone={intervention.resultatIntervention === 'TERMINEE' ? 'success' : 'warning'}
               />
             </View>
-            {intervention.compteRendu && (
+            {intervention.compteRendu ? (
               <Text className="mt-3 text-xs leading-5 text-ink-700">
                 {intervention.compteRendu}
               </Text>
-            )}
+            ) : null}
             <Text className="mt-3 text-[10px] text-ink-400">
               Soumis le {dateLabel(intervention.dateSoumissionCompteRendu)}
             </Text>
           </View>
-        )}
+        ) : null}
       </ScrollView>
     </View>
   );

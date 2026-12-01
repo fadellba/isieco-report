@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { supabase } from '../src/lib/supabase';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
-
-const inputClass =
-  'mt-1.5 min-h-[48px] rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-sm text-slate-900';
+import { FeedbackBanner } from '../src/ui/FeedbackBanner';
+import { AppIcon } from '../src/ui/Icon';
+import { tapHaptic } from '../src/ui/haptics';
+import { COLORS } from '../src/ui/theme';
 
 export default function SignInScreen() {
   const router = useRouter();
@@ -17,6 +19,7 @@ export default function SignInScreen() {
 
   async function handleSubmit() {
     if (busy || !email.trim() || !password) return;
+    tapHaptic();
     setError(null);
     setBusy(true);
     try {
@@ -40,95 +43,115 @@ export default function SignInScreen() {
 
   return (
     <AuthScreenFrame
-      title="Connexion"
-      description="Connectez-vous pour signaler un dépôt ou retrouver vos missions de terrain."
+      eyebrow="Accès sécurisé"
+      title="Bon retour"
+      description="Connectez-vous pour signaler un dépôt ou retrouver vos missions terrain."
     >
       <View>
-        <Text className="text-xs font-bold uppercase tracking-wider text-slate-700">
+        <Text className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
           Adresse e-mail
         </Text>
-        <TextInput
-          accessibilityLabel="Adresse e-mail"
-          autoCapitalize="none"
-          autoComplete="email"
-          autoCorrect={false}
-          className={inputClass}
-          keyboardType="email-address"
-          onChangeText={setEmail}
-          placeholder="nom@exemple.com"
-          placeholderTextColor="#94A3B8"
-          returnKeyType="next"
-          textContentType="emailAddress"
-          value={email}
-        />
+        <View className="mt-2 min-h-[50px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3.5">
+          <AppIcon name="mail" size={17} color={COLORS.ink400} />
+          <TextInput
+            accessibilityLabel="Adresse e-mail"
+            autoCapitalize="none"
+            autoComplete="email"
+            autoCorrect={false}
+            className="ml-2.5 flex-1 py-3 text-sm text-ink-900"
+            keyboardType="email-address"
+            onChangeText={setEmail}
+            placeholder="nom@organisation.sn"
+            placeholderTextColor={COLORS.ink400}
+            returnKeyType="next"
+            textContentType="emailAddress"
+            value={email}
+          />
+        </View>
       </View>
 
       <View className="mt-4">
         <View className="flex-row items-center justify-between">
-          <Text className="text-xs font-bold uppercase tracking-wider text-slate-700">
+          <Text className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
             Mot de passe
           </Text>
+          <Link className="text-xs font-extrabold text-brand-forest" href="/forgot-password">
+            Mot de passe oublié ?
+          </Link>
+        </View>
+        <View className="mt-2 min-h-[50px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3.5">
+          <AppIcon name="lock" size={17} color={COLORS.ink400} />
+          <TextInput
+            accessibilityLabel="Mot de passe"
+            autoCapitalize="none"
+            autoComplete="current-password"
+            className="ml-2.5 flex-1 py-3 text-sm text-ink-900"
+            onChangeText={setPassword}
+            onSubmitEditing={() => void handleSubmit()}
+            placeholder="Votre mot de passe"
+            placeholderTextColor={COLORS.ink400}
+            returnKeyType="go"
+            secureTextEntry={!showPassword}
+            textContentType="password"
+            value={password}
+          />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
               showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'
             }
             onPress={() => setShowPassword((visible) => !visible)}
-            hitSlop={8}
+            hitSlop={10}
+            className="pl-2 py-2"
           >
-            <Text className="text-xs font-bold text-emerald-600">
-              {showPassword ? 'Masquer' : 'Afficher'}
-            </Text>
+            <AppIcon name={showPassword ? 'eyeOff' : 'eye'} size={18} color={COLORS.forest} />
           </Pressable>
-        </View>
-        <TextInput
-          accessibilityLabel="Mot de passe"
-          autoCapitalize="none"
-          autoComplete="current-password"
-          className={inputClass}
-          onChangeText={setPassword}
-          onSubmitEditing={() => void handleSubmit()}
-          placeholder="Votre mot de passe"
-          placeholderTextColor="#94A3B8"
-          returnKeyType="go"
-          secureTextEntry={!showPassword}
-          textContentType="password"
-          value={password}
-        />
-        <View className="mt-2 items-end">
-          <Link className="text-xs font-bold text-emerald-600" href="/forgot-password">
-            Mot de passe oublié ?
-          </Link>
         </View>
       </View>
 
       {error ? (
-        <View className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5">
-          <Text accessibilityRole="alert" className="text-xs leading-5 text-red-700">
-            {error}
-          </Text>
+        <View className="mt-4">
+          <FeedbackBanner tone="error" message={error} />
         </View>
       ) : null}
 
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Se connecter"
-        disabled={busy}
+        disabled={busy || !email.trim() || !password}
         onPress={() => void handleSubmit()}
-        className="mt-6 min-h-[50px] items-center justify-center rounded-xl bg-emerald-600 active:bg-emerald-700 shadow-sm shadow-emerald-950/20"
+        className="mt-6"
       >
-        {busy ? (
-          <ActivityIndicator color="#FFFFFF" size="small" />
-        ) : (
-          <Text className="text-sm font-extrabold text-white">Se connecter</Text>
-        )}
+        <LinearGradient
+          colors={['#115E46', '#0A2E23']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={{
+            minHeight: 52,
+            borderRadius: 16,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            opacity: busy || !email.trim() || !password ? 0.6 : 1,
+          }}
+        >
+          {busy ? (
+            <ActivityIndicator color="#FFFFFF" size="small" />
+          ) : (
+            <>
+              <Text className="text-sm font-extrabold text-white">Se connecter</Text>
+              <AppIcon name="arrowRight" size={16} color="#6EE7B7" strokeWidth={2.4} />
+            </>
+          )}
+        </LinearGradient>
       </Pressable>
 
-      <View className="mt-6 items-center border-t border-slate-100 pt-5">
-        <Text className="text-xs text-slate-500">
-          Vous n’avez pas encore de compte ?{' '}
-          <Link className="font-bold text-emerald-700" href="/sign-up">
-            Créer un compte citoyen
+      <View className="mt-6 items-center border-t border-line-subtle pt-5">
+        <Text className="text-xs text-ink-500">
+          Nouveau citoyen ?{' '}
+          <Link className="font-extrabold text-brand-forest" href="/sign-up">
+            Créer un compte gratuit
           </Link>
         </Text>
       </View>

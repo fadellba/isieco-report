@@ -8,13 +8,14 @@ export default function AgentLayout() {
 
   if (loading) return <LoadingScreen />;
   if (!profile) return <Redirect href="/sign-in" />;
-  if (!profile.roles.some((role) => role.code === 'AGENT_TERRAIN'))
+  if (!profile.roles.some((role) => role.code === 'AGENT_TERRAIN')) {
     return <Redirect href="/no-mobile-access" />;
+  }
 
   return (
     <Tabs
       initialRouteName="home"
-      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: '#F7F8F5' } }}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: '#F4F6F4' } }}
       tabBar={({ state, navigation }) => (
         <RoleTabBar
           state={state}

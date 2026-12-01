@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { supabase } from '../src/lib/supabase';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
-
-const inputClass =
-  'mt-2 min-h-[52px] rounded-2xl border border-line-strong bg-surface-base px-4 py-3.5 text-sm text-ink-900';
+import { FeedbackBanner } from '../src/ui/FeedbackBanner';
+import { AppIcon } from '../src/ui/Icon';
+import { COLORS } from '../src/ui/theme';
 
 export default function ResetPasswordScreen() {
   const incomingUrl = Linking.useLinkingURL();
@@ -32,8 +33,9 @@ export default function ResetPasswordScreen() {
           const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
           const param = (key: string) => query.get(key) ?? hash.get(key);
           const callbackError = param('error_description') ?? param('error');
-          if (callbackError)
+          if (callbackError) {
             throw new Error('Le lien est invalide ou a expiré. Demandez-en un nouveau.');
+          }
 
           const code = param('code');
           const tokenHash = param('token_hash');
@@ -61,10 +63,11 @@ export default function ResetPasswordScreen() {
 
         const { data, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) throw sessionError;
-        if (!data.session)
+        if (!data.session) {
           throw new Error(
             'Aucune session de récupération valide. Demandez un nouveau lien depuis la connexion.',
           );
+        }
         if (active) setRecoveryAvailable(true);
       } catch (reason) {
         if (active) {
@@ -107,51 +110,63 @@ export default function ResetPasswordScreen() {
   return (
     <AuthScreenFrame
       eyebrow="Sécurité du compte"
-      title={complete ? 'Mot de passe modifié.' : 'Définir un mot de passe.'}
+      title={complete ? 'Mot de passe modifié' : 'Nouveau mot de passe'}
       description={
         complete
-          ? 'Votre mot de passe a été mis à jour. Vous pouvez revenir à la connexion.'
-          : 'Choisissez au moins 12 caractères et confirmez votre saisie.'
+          ? 'Votre mot de passe a été mis à jour. Vous pouvez maintenant vous connecter.'
+          : 'Définissez au moins 12 caractères et confirmez votre saisie.'
       }
     >
       {checking ? (
-        <Text className="py-3 text-center text-xs font-semibold text-ink-500">
-          Vérification du lien…
-        </Text>
+        <View className="items-center py-6">
+          <ActivityIndicator color={COLORS.forest} />
+          <Text className="mt-3 text-xs font-semibold text-ink-500">Vérification du lien…</Text>
+        </View>
       ) : complete ? (
-        <View className="rounded-2xl border border-status-success/20 bg-status-success/5 p-4">
-          <Text accessibilityRole="alert" className="text-sm font-extrabold text-status-success">
-            Votre compte est prêt.
-          </Text>
-          <Text className="mt-2 text-xs leading-5 text-ink-600">
-            La session de récupération a été fermée après la modification du mot de passe.
-          </Text>
-          <Link className="mt-4 text-xs font-extrabold text-brand-forest" href="/sign-in">
+        <View>
+          <FeedbackBanner
+            tone="success"
+            title="Votre compte est prêt"
+            message="La session de récupération a été fermée après la modification du mot de passe."
+          />
+          <Link
+            className="mt-5 text-center text-xs font-extrabold text-brand-forest"
+            href="/sign-in"
+          >
             Se connecter
           </Link>
         </View>
       ) : !recoveryAvailable ? (
-        <View className="rounded-2xl border border-status-danger/20 bg-status-danger/5 p-4">
-          <Text accessibilityRole="alert" className="text-xs leading-5 text-status-danger">
-            {error ??
-              'Ce lien est invalide ou a expiré. Demandez un nouveau lien de réinitialisation.'}
-          </Text>
-          <Link className="mt-4 text-xs font-extrabold text-brand-forest" href="/forgot-password">
+        <View>
+          <FeedbackBanner
+            tone="error"
+            message={
+              error ??
+              'Ce lien est invalide ou a expiré. Demandez un nouveau lien de réinitialisation.'
+            }
+          />
+          <Link
+            className="mt-5 text-center text-xs font-extrabold text-brand-forest"
+            href="/forgot-password"
+          >
             Demander un nouveau lien
           </Link>
         </View>
       ) : (
         <>
-          <Text className="text-xs font-extrabold text-ink-700">Nouveau mot de passe</Text>
-          <View className="mt-2 flex-row items-center rounded-2xl border border-line-strong bg-surface-base">
+          <Text className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
+            Nouveau mot de passe
+          </Text>
+          <View className="mt-2 min-h-[50px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3.5">
+            <AppIcon name="lock" size={17} color={COLORS.ink400} />
             <TextInput
               accessibilityLabel="Nouveau mot de passe, 12 caractères minimum"
               autoCapitalize="none"
               autoComplete="new-password"
-              className="min-h-[52px] flex-1 px-4 py-3.5 text-sm text-ink-900"
+              className="ml-2.5 flex-1 py-3 text-sm text-ink-900"
               onChangeText={setPassword}
               placeholder="12 caractères minimum"
-              placeholderTextColor="#8A968D"
+              placeholderTextColor={COLORS.ink400}
               secureTextEntry={!showPassword}
               textContentType="newPassword"
               value={password}
@@ -159,52 +174,72 @@ export default function ResetPasswordScreen() {
             <Pressable
               accessibilityRole="button"
               onPress={() => setShowPassword((visible) => !visible)}
-              className="px-3 py-3"
+              hitSlop={10}
+              className="pl-2"
             >
-              <Text className="text-[10px] font-extrabold text-brand-petrol">
-                {showPassword ? 'Masquer' : 'Afficher'}
-              </Text>
+              <AppIcon name={showPassword ? 'eyeOff' : 'eye'} size={18} color={COLORS.forest} />
             </Pressable>
           </View>
-          <Text className="mt-5 text-xs font-extrabold text-ink-700">
+
+          <Text className="mt-4 text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
             Confirmer le mot de passe
           </Text>
-          <TextInput
-            accessibilityLabel="Confirmer le nouveau mot de passe"
-            autoCapitalize="none"
-            autoComplete="new-password"
-            className={inputClass}
-            onChangeText={setConfirmation}
-            placeholder="Saisissez-le à nouveau"
-            placeholderTextColor="#8A968D"
-            secureTextEntry={!showPassword}
-            textContentType="newPassword"
-            value={confirmation}
-          />
+          <View className="mt-2 min-h-[50px] flex-row items-center rounded-2xl border border-line-strong bg-surface-base px-3.5">
+            <AppIcon name="lock" size={17} color={COLORS.ink400} />
+            <TextInput
+              accessibilityLabel="Confirmer le nouveau mot de passe"
+              autoCapitalize="none"
+              autoComplete="new-password"
+              className="ml-2.5 flex-1 py-3 text-sm text-ink-900"
+              onChangeText={setConfirmation}
+              placeholder="Saisissez-le à nouveau"
+              placeholderTextColor={COLORS.ink400}
+              secureTextEntry={!showPassword}
+              textContentType="newPassword"
+              value={confirmation}
+            />
+          </View>
+
           {password && confirmation && password !== confirmation ? (
-            <Text accessibilityRole="alert" className="mt-3 text-xs text-status-danger">
+            <Text
+              accessibilityRole="alert"
+              className="mt-3 text-xs font-semibold text-status-danger"
+            >
               Les deux mots de passe ne correspondent pas.
             </Text>
           ) : null}
+
           {error ? (
-            <View className="mt-4 rounded-2xl border border-status-danger/20 bg-status-danger/5 p-4">
-              <Text accessibilityRole="alert" className="text-xs leading-5 text-status-danger">
-                {error}
-              </Text>
+            <View className="mt-4">
+              <FeedbackBanner tone="error" message={error} />
             </View>
           ) : null}
+
           <Pressable
             accessibilityRole="button"
             accessibilityState={{
               disabled: busy || password.length < 12 || password !== confirmation,
             }}
-            className="mt-6 min-h-[52px] items-center justify-center rounded-2xl bg-brand-forest px-5 py-4 disabled:opacity-50"
             disabled={busy || password.length < 12 || password !== confirmation}
             onPress={() => void handleSubmit()}
+            className="mt-6"
           >
-            <Text className="text-sm font-extrabold text-white">
-              {busy ? 'Mise à jour…' : 'Enregistrer le mot de passe'}
-            </Text>
+            <LinearGradient
+              colors={['#115E46', '#0A2E23']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{
+                minHeight: 52,
+                borderRadius: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: busy || password.length < 12 || password !== confirmation ? 0.5 : 1,
+              }}
+            >
+              <Text className="text-sm font-extrabold text-white">
+                {busy ? 'Mise à jour…' : 'Enregistrer le mot de passe'}
+              </Text>
+            </LinearGradient>
           </Pressable>
         </>
       )}
