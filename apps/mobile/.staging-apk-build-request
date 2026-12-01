@@ -7,3 +7,7 @@ Environment: preview (staging only)
 Staging APK rebuild request: 2026-11-25
 Source commit: aaf5b14aaa56eeed510a385624dbd1a18158eb51
 Reason: merged mobile auth profile failure diagnostics (PR #111).
+
+Staging APK rebuild request: 2026-12-01
+Source commit: c6773fa8915e6b70a0b4535f5ed51249aaf9743d
+Reason: build APK after merging team-lead assignment authority (PR #118).
