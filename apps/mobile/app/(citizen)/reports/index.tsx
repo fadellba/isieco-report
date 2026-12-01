@@ -249,7 +249,10 @@ export default function CitizenReportsScreen() {
                     <View className="mt-1 flex-row items-center gap-1">
                       <AppIcon name="pin" size={12} color={COLORS.ink400} />
                       <Text className="flex-1 text-[11px] text-ink-500" numberOfLines={1}>
-                        {item.descriptionLocalisation || dateLabel(item.dateSoumission)}
+                        {item.descriptionLocalisation ||
+                          (item.latitude && item.longitude
+                            ? 'Position GPS enregistrée'
+                            : 'Localisation non renseignée')}
                       </Text>
                     </View>
                   </View>

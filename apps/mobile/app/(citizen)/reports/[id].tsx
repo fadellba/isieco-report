@@ -16,6 +16,7 @@ import {
   getMyReport,
   getMyReportHistory,
   getReportPhotoUrl,
+  reverseGeocodeLocation,
   listReportSupplements,
   uploadReportPhoto,
   type Report,
@@ -65,6 +66,9 @@ export default function CitizenReportDetailScreen() {
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
 
   const [report, setReport] = useState<Report | null>(null);
+  const [resolvedLocationLabel, setResolvedLocationLabel] = useState<string | null>(null);
+  const [resolvingLocationLabel, setResolvingLocationLabel] = useState(false);
+  const localityLookupVersionRef = useRef(0);
   const [supplements, setSupplements] = useState<Supplement[]>([]);
   const [history, setHistory] = useState<ReportHistory | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -92,6 +96,33 @@ export default function CitizenReportDetailScreen() {
       ]);
       setReport(reportData);
       setSupplements(supplementData.demandes);
+
+      const localityVersion = ++localityLookupVersionRef.current;
+      const savedLocality = reportData.descriptionLocalisation?.trim();
+      setResolvedLocationLabel(savedLocality || null);
+      const locationCoordinates = toValidCoordinates(reportData.latitude, reportData.longitude);
+      if (!savedLocality && locationCoordinates) {
+        setResolvingLocationLabel(true);
+        void reverseGeocodeLocation(
+          locationCoordinates.latitude,
+          locationCoordinates.longitude,
+        )
+          .then((result) => {
+            if (localityVersion === localityLookupVersionRef.current) {
+              setResolvedLocationLabel(result.label);
+            }
+          })
+          .catch(() => {
+            // Coordinates stay on the map; never show raw GPS values as the address.
+          })
+          .finally(() => {
+            if (localityVersion === localityLookupVersionRef.current) {
+              setResolvingLocationLabel(false);
+            }
+          });
+      } else {
+        setResolvingLocationLabel(false);
+      }
 
       if (reportData.photos.length > 0) {
         for (const p of reportData.photos) {
@@ -253,6 +284,14 @@ export default function CitizenReportDetailScreen() {
   const firstPhotoUrl = firstPhoto ? photoLinks[firstPhoto.idPhotoSignalement]?.url : null;
   const displayTitle = report.contenus[0]?.typeDechet.libelle ?? 'Dépôt sauvage';
   const coords = toValidCoordinates(report.latitude, report.longitude);
+  const locationLabel =
+    report.descriptionLocalisation?.trim() ||
+    resolvedLocationLabel ||
+    (resolvingLocationLabel
+      ? 'Recherche de la rue ou du quartier…'
+      : coords
+        ? 'Position GPS enregistrée'
+        : 'Non géolocalisé');
 
   const isStage2Done = [
     'QUALIFIE',
@@ -371,7 +410,7 @@ export default function CitizenReportDetailScreen() {
                 {displayTitle}
               </Text>
               <Text className="mt-1 text-xs text-ink-500" numberOfLines={2}>
-                {report.description || report.descriptionLocalisation || 'Signalement citoyen'}
+                {report.description || locationLabel || 'Signalement citoyen'}
               </Text>
               <View className="mt-2.5">
                 <StatusBadge label={badge.label} tone={badge.tone} />
@@ -462,10 +501,7 @@ export default function CitizenReportDetailScreen() {
             <View className="flex-1 pr-2">
               <Text className="text-sm font-extrabold text-ink-900">Localisation</Text>
               <Text className="mt-0.5 text-xs text-ink-500">
-                {report.descriptionLocalisation ||
-                  (coords
-                    ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
-                    : 'Non géolocalisé')}
+                {locationLabel}
               </Text>
             </View>
             {coords ? <StatusBadge label="GPS enregistré" tone="success" /> : null}

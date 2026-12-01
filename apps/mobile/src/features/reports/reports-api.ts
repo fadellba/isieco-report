@@ -123,6 +123,24 @@ function appendPhotoPart(
   body.append('file', file, photo.name);
 }
 
+export interface ReverseGeocodeResult {
+  label: string | null;
+  attribution: string;
+  source: string;
+  cached: boolean;
+}
+
+export async function reverseGeocodeLocation(
+  latitude: number,
+  longitude: number,
+): Promise<ReverseGeocodeResult> {
+  const params = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+  });
+  return api.request<ReverseGeocodeResult>('/locations/reverse?' + params.toString());
+}
+
 export async function listAvailableWasteTypes(): Promise<WasteTypeOption[]> {
   return api.request<WasteTypeOption[]>('/reports/waste-types');
 }

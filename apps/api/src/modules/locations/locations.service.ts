@@ -95,6 +95,13 @@ export class LocationsService {
 
   private toLocalityLabel(result: NominatimReverseResponse): string | null {
     const address = result.address ?? {};
+    const street = [
+      address.house_number,
+      address.road || address.street || address.pedestrian || address.footway,
+    ]
+      .filter((value): value is string => Boolean(value?.trim()))
+      .map((value) => value.trim())
+      .join(' ');
     const neighborhood =
       address.neighbourhood ||
       address.suburb ||
@@ -108,7 +115,7 @@ export class LocationsService {
       address.municipality ||
       address.county;
     const region = address.state_district || address.state || address.region;
-    const parts = [neighborhood, settlement, region, address.country]
+    const parts = [street, neighborhood, settlement, region, address.country]
       .filter((value): value is string => Boolean(value?.trim()))
       .map((value) => value.trim());
     const uniqueParts = parts.filter((value, index) =>

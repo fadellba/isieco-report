@@ -20,6 +20,8 @@ test('reverse geocoding returns a readable locality and caches the result', asyn
       ok: true,
       json: async () => ({
         address: {
+          house_number: '12',
+          road: 'Rue 10',
           neighbourhood: 'Grand Dakar',
           city: 'Dakar',
           state: 'Dakar',
@@ -34,7 +36,7 @@ test('reverse geocoding returns a readable locality and caches the result', asyn
     const first = await service.reverse(14.7167, -17.4677);
     const second = await service.reverse(14.7167, -17.4677);
 
-    assert.equal(first.label, 'Grand Dakar, Dakar, Sénégal');
+    assert.equal(first.label, '12 Rue 10, Grand Dakar, Dakar, Sénégal');
     assert.equal(first.attribution, '© OpenStreetMap contributors');
     assert.equal(first.cached, false);
     assert.equal(second.cached, true);
