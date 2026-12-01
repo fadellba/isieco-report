@@ -41,6 +41,23 @@ export class AccountsController {
     return this.accounts.updateMyProfile(user, dto);
   }
 
+  @Get('provisioning-mode')
+  @UseGuards(RolesGuard)
+  @Roles('ADMINISTRATEUR_COMPTES')
+  @ApiOperation({ summary: 'Indique le mode de création des comptes configuré côté API' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['INVITATION', 'INITIAL_PASSWORD'] },
+      },
+      required: ['mode'],
+    },
+  })
+  getProvisioningMode() {
+    return this.accounts.getAccountProvisioningMode();
+  }
+
   @Get()
   @UseGuards(RolesGuard)
   @Roles('ADMINISTRATEUR_COMPTES')

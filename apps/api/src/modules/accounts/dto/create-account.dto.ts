@@ -28,4 +28,15 @@ export class CreateAccountDto {
   @ApiProperty({ enum: ['CITOYEN', 'AGENT_TERRAIN'], example: 'AGENT_TERRAIN' })
   @IsIn(['CITOYEN', 'AGENT_TERRAIN'])
   codeRole!: 'CITOYEN' | 'AGENT_TERRAIN';
+
+  @ApiPropertyOptional({
+    minLength: 12,
+    maxLength: 128,
+    description: 'Requis uniquement si AUTH_EMAIL_INVITATIONS_ENABLED=false sur un staging isolé.',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  motDePasseInitial?: string;
 }

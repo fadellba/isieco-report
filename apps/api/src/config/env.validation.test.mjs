@@ -139,3 +139,20 @@ test('never includes secret values in validation errors', () => {
     },
   );
 });
+
+
+test('accepts explicit email invitation mode values', () => {
+  assert.doesNotThrow(() =>
+    validateEnvironment({ ...validEnvironment, AUTH_EMAIL_INVITATIONS_ENABLED: 'true' }),
+  );
+  assert.doesNotThrow(() =>
+    validateEnvironment({ ...validEnvironment, AUTH_EMAIL_INVITATIONS_ENABLED: 'false' }),
+  );
+});
+
+test('rejects ambiguous email invitation mode values', () => {
+  assert.throws(
+    () => validateEnvironment({ ...validEnvironment, AUTH_EMAIL_INVITATIONS_ENABLED: 'off' }),
+    /AUTH_EMAIL_INVITATIONS_ENABLED/u,
+  );
+});
