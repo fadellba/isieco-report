@@ -36,6 +36,19 @@ export class QualificationService {
     return actor.idUtilisateur;
   }
 
+  async listActiveWasteTypes() {
+    return this.prisma.typeDechet.findMany({
+      where: { actif: true },
+      orderBy: [{ libelle: 'asc' }, { codeType: 'asc' }],
+      select: {
+        idTypeDechet: true,
+        codeType: true,
+        libelle: true,
+        description: true,
+      },
+    });
+  }
+
   async listQueue(query: ListQualificationQueryDto) {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 20));
