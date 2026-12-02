@@ -80,6 +80,9 @@ test('InteractiveMap bundles local Leaflet assets and uses OSM tiles without a C
 test('Expo app configuration and generated brand PNG assets match production dimensions', () => {
   const appConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, 'app.json'), 'utf8'));
 
+  assert.equal(appConfig.expo.name, 'ISIECO');
+  assert.equal(appConfig.expo.splash.image, './assets/splash.png');
+  assert.equal(appConfig.expo.splash.imageWidth, 320);
   assert.equal(appConfig.expo.splash.backgroundColor, '#0A2E23');
   assert.equal(appConfig.expo.android.adaptiveIcon.backgroundColor, '#0A2E23');
   assert.ok(appConfig.expo.plugins.includes('expo-font'));

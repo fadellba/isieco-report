@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { ApiRequestError } from '@isieco/api-client';
 import {
@@ -121,51 +121,63 @@ export default function NewCitizenReportScreen() {
     }
   }
 
-  async function lookupLocality(latitudeValue: number, longitudeValue: number) {
-    const requestVersion = ++localityLookupVersionRef.current;
-    setResolvingLocality(true);
-    try {
-      const result = await reverseGeocodeLocation(latitudeValue, longitudeValue);
-      if (
-        requestVersion === localityLookupVersionRef.current &&
-        !locationEditedRef.current &&
-        result.label
-      ) {
-        setLocationDescription(result.label);
+  const lookupLocality = useCallback(
+    async (latitudeValue: number, longitudeValue: number) => {
+      const requestVersion = ++localityLookupVersionRef.current;
+      setResolvingLocality(true);
+      try {
+        const result = await reverseGeocodeLocation(latitudeValue, longitudeValue);
+        if (
+          requestVersion === localityLookupVersionRef.current &&
+          !locationEditedRef.current &&
+          result.label
+        ) {
+          setLocationDescription(result.label);
+        }
+      } catch {
+        // The citizen can still enter a street, neighbourhood or landmark manually.
+      } finally {
+        if (requestVersion === localityLookupVersionRef.current) {
+          setResolvingLocality(false);
+        }
       }
-    } catch {
-      // The citizen can still enter a street, neighbourhood or landmark manually.
-    } finally {
-      if (requestVersion === localityLookupVersionRef.current) {
-        setResolvingLocality(false);
-      }
-    }
-  }
+    },
+    [],
+  );
 
-  async function refreshLocation() {
-    tapHaptic();
-    setGettingLocation(true);
-    setError(null);
-    try {
-      const coordinates = await requestCurrentForegroundCoordinates();
-      setLatitude(coordinates.latitude.toFixed(6));
-      setLongitude(coordinates.longitude.toFixed(6));
-      setPrecision(
-        coordinates.precisionLocalisation === undefined
-          ? ''
-          : String(coordinates.precisionLocalisation),
-      );
-      await lookupLocality(coordinates.latitude, coordinates.longitude);
-    } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : 'Position GPS indisponible pour le moment.',
-      );
-    } finally {
-      setGettingLocation(false);
-    }
-  }
+  const refreshLocation = useCallback(
+    async (silent = false) => {
+      if (!silent) tapHaptic();
+      setGettingLocation(true);
+      setError(null);
+      locationEditedRef.current = false;
+      try {
+        const coordinates = await requestCurrentForegroundCoordinates();
+        setLatitude(coordinates.latitude.toFixed(6));
+        setLongitude(coordinates.longitude.toFixed(6));
+        setPrecision(
+          coordinates.precisionLocalisation === undefined
+            ? ''
+            : String(coordinates.precisionLocalisation),
+        );
+        await lookupLocality(coordinates.latitude, coordinates.longitude);
+      } catch (reason) {
+        setError(
+          reason instanceof Error ? reason.message : 'Position GPS indisponible pour le moment.',
+        );
+      } finally {
+        setGettingLocation(false);
+      }
+    },
+    [lookupLocality],
+  );
+
+  useEffect(() => {
+    void refreshLocation(true);
+  }, [refreshLocation]);
 
   function handlePickFromMap(coords: MapCoordinates) {
+    locationEditedRef.current = false;
     setLatitude(coords.latitude.toFixed(6));
     setLongitude(coords.longitude.toFixed(6));
     setPrecision('');

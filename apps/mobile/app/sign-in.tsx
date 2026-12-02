@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { supabase } from '../src/lib/supabase';
+import { useMobileAuth } from '../src/features/auth/mobile-auth-context';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
 import { FeedbackBanner } from '../src/ui/FeedbackBanner';
 import { AppIcon } from '../src/ui/Icon';
@@ -11,11 +12,30 @@ import { COLORS } from '../src/ui/theme';
 
 export default function SignInScreen() {
   const router = useRouter();
+  const {
+    profile,
+    loading: profileLoading,
+    error: profileError,
+    refreshProfile,
+  } = useMobileAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [authenticating, setAuthenticating] = useState(false);
+
+  useEffect(() => {
+    if (!authenticating || profileLoading) return;
+    if (profile) {
+      router.replace('/');
+      return;
+    }
+    if (profileError) {
+      setError(profileError);
+      setAuthenticating(false);
+    }
+  }, [authenticating, profile, profileError, profileLoading, router]);
 
   async function handleSubmit() {
     if (busy || !email.trim() || !password) return;
@@ -23,7 +43,7 @@ export default function SignInScreen() {
     setError(null);
     setBusy(true);
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword({
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
@@ -33,7 +53,11 @@ export default function SignInScreen() {
         );
         return;
       }
-      router.replace('/');
+      if (!data.session) {
+        setError('La connexion est établie, mais aucune session active n’a été retournée.');
+        return;
+      }
+      setAuthenticating(true);
     } catch {
       setError('Le service de connexion est momentanément indisponible. Réessayez.');
     } finally {
@@ -115,10 +139,26 @@ export default function SignInScreen() {
         </View>
       ) : null}
 
+      {profileError && !authenticating ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setError(null);
+            setAuthenticating(true);
+            void refreshProfile();
+          }}
+          className="mt-3 min-h-[44px] items-center justify-center rounded-xl border border-line-strong bg-white px-4"
+        >
+          <Text className="text-xs font-extrabold text-brand-forest">
+            Réessayer la vérification du profil
+          </Text>
+        </Pressable>
+      ) : null}
+
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Se connecter"
-        disabled={busy || !email.trim() || !password}
+        disabled={busy || authenticating || !email.trim() || !password}
         onPress={() => void handleSubmit()}
         className="mt-6"
       >
@@ -133,10 +173,10 @@ export default function SignInScreen() {
             alignItems: 'center',
             justifyContent: 'center',
             gap: 8,
-            opacity: busy || !email.trim() || !password ? 0.6 : 1,
+            opacity: busy || authenticating || !email.trim() || !password ? 0.6 : 1,
           }}
         >
-          {busy ? (
+          {busy || authenticating ? (
             <ActivityIndicator color="#FFFFFF" size="small" />
           ) : (
             <>

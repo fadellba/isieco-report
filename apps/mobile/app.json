@@ -10,7 +10,7 @@
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash.png",
-      "imageWidth": 200,
+      "imageWidth": 320,
       "backgroundColor": "#0A2E23",
       "resizeMode": "contain"
     },
@@ -28,7 +28,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Autorisez ISIECO à associer votre position à un signalement lorsque vous le demandez."
+          "locationWhenInUsePermission": "Autorisez ISIECO à associer automatiquement votre position à un signalement."
         }
       ]
     ],

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
@@ -15,6 +15,7 @@ import { FeedbackBanner } from '../../../src/ui/FeedbackBanner';
 import {
   getReportPhotoUrl,
   listMyReports,
+  reverseGeocodeLocation,
   type Report,
   type ReportPage,
 } from '../../../src/features/reports/reports-api';
@@ -34,6 +35,85 @@ export default function CitizenReportsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [localityLabels, setLocalityLabels] = useState<Record<string, string>>({});
+  const [localityStatus, setLocalityStatus] = useState<
+    Record<string, 'loading' | 'failed'>
+  >({});
+  const localityQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const localityInFlightRef = useRef(new Set<string>());
+  const localityProcessedRef = useRef(new Set<string>());
+  const localityLabelsRef = useRef(new Map<string, string>());
+  const mountedRef = useRef(true);
+
+  useEffect(() => () => {
+    mountedRef.current = false;
+  }, []);
+
+  const resolveMissingLocalities = useCallback((items: Report[]) => {
+    const queued = localityQueueRef.current.then(async () => {
+      for (const item of items) {
+        if (!mountedRef.current) break;
+        if (item.descriptionLocalisation?.trim()) continue;
+        if (item.latitude === null || item.longitude === null) continue;
+        if (
+          localityLabelsRef.current.has(item.idSignalement) ||
+          localityInFlightRef.current.has(item.idSignalement) ||
+          localityProcessedRef.current.has(item.idSignalement)
+        ) {
+          continue;
+        }
+
+        const latitude = Number(item.latitude);
+        const longitude = Number(item.longitude);
+        if (
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180
+        ) {
+          continue;
+        }
+
+        localityProcessedRef.current.add(item.idSignalement);
+        localityInFlightRef.current.add(item.idSignalement);
+        setLocalityStatus((current) => ({
+          ...current,
+          [item.idSignalement]: 'loading',
+        }));
+
+        try {
+          const result = await reverseGeocodeLocation(latitude, longitude);
+          const label = result.label?.trim();
+          if (label) {
+            localityLabelsRef.current.set(item.idSignalement, label);
+            if (mountedRef.current) {
+              setLocalityLabels((current) => ({
+                ...current,
+                [item.idSignalement]: label,
+              }));
+            }
+          } else if (mountedRef.current) {
+            setLocalityStatus((current) => ({
+              ...current,
+              [item.idSignalement]: 'failed',
+            }));
+          }
+        } catch {
+          if (mountedRef.current) {
+            setLocalityStatus((current) => ({
+              ...current,
+              [item.idSignalement]: 'failed',
+            }));
+          }
+        } finally {
+          localityInFlightRef.current.delete(item.idSignalement);
+        }
+      }
+    });
+    localityQueueRef.current = queued.catch(() => undefined);
+  }, []);
 
   const hydrateThumbs = useCallback(async (items: Report[]) => {
     for (const item of items.slice(0, 12)) {
@@ -57,6 +137,7 @@ export default function CitizenReportsScreen() {
         const data = await listMyReports(1, 30);
         setResult(data);
         void hydrateThumbs(data.items);
+        void resolveMissingLocalities(data.items);
       } catch (reason) {
         setError(
           reason instanceof Error ? reason.message : 'Impossible de charger vos signalements.',
@@ -66,7 +147,7 @@ export default function CitizenReportsScreen() {
         setRefreshing(false);
       }
     },
-    [hydrateThumbs],
+    [hydrateThumbs, resolveMissingLocalities],
   );
 
   useFocusEffect(
@@ -249,9 +330,12 @@ export default function CitizenReportsScreen() {
                     <View className="mt-1 flex-row items-center gap-1">
                       <AppIcon name="pin" size={12} color={COLORS.ink400} />
                       <Text className="flex-1 text-[11px] text-ink-500" numberOfLines={1}>
-                        {item.descriptionLocalisation ||
-                          (item.latitude && item.longitude
-                            ? 'Position GPS enregistrée'
+                        {item.descriptionLocalisation?.trim() ||
+                          localityLabels[item.idSignalement] ||
+                          (item.latitude !== null && item.longitude !== null
+                            ? localityStatus[item.idSignalement] === 'failed'
+                              ? 'Lieu non identifié'
+                              : 'Recherche du lieu…'
                             : 'Localisation non renseignée')}
                       </Text>
                     </View>
