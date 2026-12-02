@@ -225,10 +225,10 @@ test('createAccount invites by email and creates the profile and first role in o
   const createdProfile = profileRow({
     authUserId: invitedAuthId,
     email: 'agent@example.test',
-    roles: [{ role: { codeRole: 'AGENT_TERRAIN', libelleRole: 'Agent de terrain' } }],
+    roles: [{ role: { codeRole: 'AGENT_QUALIFICATION', libelleRole: 'Agent de qualification' } }],
   });
   const calls = { managedAuthUser: null, create: null, audit: [], isolation: null };
-  const role = { idRole: roleId, codeRole: 'AGENT_TERRAIN', libelleRole: 'Agent de terrain' };
+  const role = { idRole: roleId, codeRole: 'AGENT_QUALIFICATION', libelleRole: 'Agent de qualification' };
   const tx = {
     utilisateur: {
       create: async ({ data }) => {
@@ -269,7 +269,7 @@ test('createAccount invites by email and creates the profile and first role in o
     email: ' Agent@Example.Test ',
     nom: 'Diop',
     prenom: 'Awa',
-    codeRole: 'AGENT_TERRAIN',
+    codeRole: 'AGENT_QUALIFICATION',
   });
 
   assert.equal(calls.managedAuthUser.email, 'agent@example.test');
@@ -282,7 +282,7 @@ test('createAccount invites by email and creates the profile and first role in o
   assert.ok(calls.audit[0].values.includes('COMPTE_CREE'));
   assert.ok(calls.audit[1].values.includes('ROLE_ATTRIBUE'));
   assert.equal(result.email, 'agent@example.test');
-  assert.equal(result.roles[0].code, 'AGENT_TERRAIN');
+  assert.equal(result.roles[0].code, 'AGENT_QUALIFICATION');
 });
 
 test('setAccountStatus rolls back an Auth ban when it would suspend the last administrator', async () => {
