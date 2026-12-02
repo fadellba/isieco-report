@@ -43,6 +43,15 @@ import { QualificationService } from './qualification.service.js';
 export class QualificationController {
   constructor(private readonly qualification: QualificationService) {}
 
+  @Get('waste-types')
+  @ApiOperation({
+    summary: 'Liste les types de déchets actifs utilisables pendant la qualification',
+  })
+  @ApiOkResponse({ description: 'Catalogue des types de déchets actifs.' })
+  listActiveWasteTypes() {
+    return this.qualification.listActiveWasteTypes();
+  }
+
   @Get('queue')
   @ApiOperation({
     summary: 'Liste les signalements en attente de qualification',

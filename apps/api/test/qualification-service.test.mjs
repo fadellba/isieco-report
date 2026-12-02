@@ -16,6 +16,39 @@ function actorPrisma() {
   };
 }
 
+test('listActiveWasteTypes returns only active catalogue entries', async () => {
+  let captured;
+  const expected = [{
+    idTypeDechet: typeId,
+    codeType: 'PLASTIQUE',
+    libelle: 'Plastiques et emballages',
+    description: 'Emballages polymères',
+  }];
+  const prisma = {
+    typeDechet: {
+      findMany: async (query) => {
+        captured = query;
+        return expected;
+      },
+    },
+  };
+  const service = new QualificationService(prisma, {});
+
+  const result = await service.listActiveWasteTypes();
+
+  assert.deepEqual(captured, {
+    where: { actif: true },
+    orderBy: [{ libelle: 'asc' }, { codeType: 'asc' }],
+    select: {
+      idTypeDechet: true,
+      codeType: true,
+      libelle: true,
+      description: true,
+    },
+  });
+  assert.deepEqual(result, expected);
+});
+
 test('qualification queue requests newest submissions first and puts missing dates last', async () => {
   let captured;
   const prisma = {
@@ -70,7 +103,7 @@ test('requestSupplement changes the report state and creates the inline request 
   assert.equal(calls.audit, 1);
 });
 
-test('acceptReport stores qualification fields directly on ContenuSignalement', async () => {
+test('acceptReport creates an agent-selected waste type when the report has no declared contents', async () => {
   const calls = { upserts: [], status: null, reportUpdate: null, audit: 0 };
   const tx = {
     $executeRaw: async () => { calls.audit += 1; return 1; },
@@ -81,7 +114,7 @@ test('acceptReport stores qualification fields directly on ContenuSignalement', 
     demandeComplement: { count: async () => 0 },
     typeDechet: { findMany: async () => [{ idTypeDechet: typeId }] },
     contenuSignalement: {
-      findMany: async () => [{ idTypeDechet: typeId }],
+      findMany: async () => [],
       upsert: async ({ create, update }) => {
         calls.upserts.push({ create, update });
         return create;
