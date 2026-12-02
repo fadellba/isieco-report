@@ -17,6 +17,12 @@ interface ReportPhoto {
   dateAjout: string;
   etatPublication: string;
 }
+interface WasteTypeOption {
+  idTypeDechet: string;
+  codeType: string;
+  libelle: string;
+  description: string | null;
+}
 interface Supplement {
   idDemande: string;
   dateDemande: string;
@@ -90,6 +96,8 @@ export function QualificationDetailPage() {
   const [report, setReport] = useState<ReportDetail | null>(null);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [contents, setContents] = useState<ContentForm[]>([]);
+  const [wasteTypes, setWasteTypes] = useState<WasteTypeOption[]>([]);
+  const [pendingWasteTypeId, setPendingWasteTypeId] = useState('');
   const [action, setAction] = useState<QualificationAction>('accept');
   const [motif, setMotif] = useState('');
   const [loading, setLoading] = useState(true);
@@ -105,8 +113,13 @@ export function QualificationDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.request<ReportDetail>(`/qualification/${idSignalement}`);
+      const [data, catalog] = await Promise.all([
+        api.request<ReportDetail>(`/qualification/${idSignalement}`),
+        api.request<WasteTypeOption[]>('/qualification/waste-types'),
+      ]);
       setReport(data);
+      setWasteTypes(catalog);
+      setPendingWasteTypeId('');
       setContents(
         data.contenus.map((item) => ({
           idTypeDechet: item.idTypeDechet,
@@ -143,6 +156,24 @@ export function QualificationDetailPage() {
 
   function patchContent(index: number, patch: Partial<ContentForm>) {
     setContents((items) => items.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  }
+
+  function addWasteType() {
+    const selectedType = wasteTypes.find((item) => item.idTypeDechet === pendingWasteTypeId);
+    if (!selectedType || contents.some((item) => item.idTypeDechet === selectedType.idTypeDechet)) {
+      return;
+    }
+    setContents((items) => [
+      ...items,
+      {
+        idTypeDechet: selectedType.idTypeDechet,
+        selected: true,
+        quantiteEstimee: '',
+        volumeEstime: '',
+        remarque: '',
+      },
+    ]);
+    setPendingWasteTypeId('');
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -252,6 +283,9 @@ export function QualificationDetailPage() {
     ? report.utilisateur.prenom + ' ' + report.utilisateur.nom
     : report.utilisateur.nom;
   const selectedCount = contents.filter((item) => item.selected).length;
+  const availableWasteTypes = wasteTypes.filter(
+    (type) => !contents.some((item) => item.idTypeDechet === type.idTypeDechet),
+  );
 
   return (
     <div className="qualification-detail">
@@ -443,13 +477,55 @@ export function QualificationDetailPage() {
                     </span>
                   </div>
                   <p className="qualification-decision__hint">
-                    Conservez les catégories confirmées et complétez les estimations utiles au
-                    traitement.
+                    Conservez les catégories confirmées, retirez celles qui sont incorrectes et
+                    ajoutez les types manquants depuis le référentiel.
                   </p>
+                  <div className="space-y-2 rounded-xl border border-line-subtle bg-surface-base p-3">
+                    <label
+                      htmlFor="qualification-add-waste-type"
+                      className="block text-xs font-bold text-ink-700"
+                    >
+                      Ajouter un type de déchet
+                    </label>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <select
+                        id="qualification-add-waste-type"
+                        value={pendingWasteTypeId}
+                        onChange={(event) => setPendingWasteTypeId(event.target.value)}
+                        disabled={!availableWasteTypes.length}
+                        className="min-h-11 min-w-0 flex-1 rounded-lg border border-line-subtle bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-forest focus:outline-none"
+                      >
+                        <option value="">Sélectionner un type actif…</option>
+                        {availableWasteTypes.map((type) => (
+                          <option key={type.idTypeDechet} value={type.idTypeDechet}>
+                            {type.libelle} ({type.codeType})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={addWasteType}
+                        disabled={!pendingWasteTypeId}
+                        className="workflow-button workflow-button--secondary"
+                      >
+                        Ajouter
+                      </button>
+                    </div>
+                    <p className="text-xs leading-5 text-ink-500">
+                      Seuls les types actifs du référentiel sont proposés. Un type déjà présent
+                      dans ce signalement ne peut pas être ajouté deux fois.
+                    </p>
+                  </div>
                   {contents.map((item, index) => {
                     const declared = report.contenus.find(
                       (content) => content.idTypeDechet === item.idTypeDechet,
                     );
+                    const catalogType = wasteTypes.find(
+                      (type) => type.idTypeDechet === item.idTypeDechet,
+                    );
+                    const typeLabel =
+                      declared?.typeDechet.libelle || catalogType?.libelle || 'Type de déchet';
+                    const typeCode = declared?.typeDechet.codeType || catalogType?.codeType || '';
                     return (
                       <article
                         key={item.idTypeDechet}
@@ -464,10 +540,8 @@ export function QualificationDetailPage() {
                             }
                           />
                           <span>
-                            <strong>
-                              {declared?.typeDechet.libelle || declared?.typeDechet.codeType}
-                            </strong>
-                            <small>{declared?.typeDechet.codeType}</small>
+                            <strong>{typeLabel}</strong>
+                            <small>{typeCode}</small>
                           </span>
                         </label>
                         {item.selected ? (
@@ -518,8 +592,8 @@ export function QualificationDetailPage() {
                   })}
                   {!contents.length ? (
                     <div className="qualification-warning">
-                      Aucune catégorie n’a été déclarée. Une catégorie doit être disponible avant de
-                      pouvoir qualifier ce signalement.
+                      Aucune catégorie n’a été déclarée. Ajoutez au moins un type de déchet depuis
+                      le référentiel pour pouvoir qualifier ce signalement.
                     </div>
                   ) : null}
                 </div>
