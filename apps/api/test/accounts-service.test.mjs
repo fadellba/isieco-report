@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import test from 'node:test';
 import { AccountsService } from '../dist/modules/accounts/accounts.service.js';
+import { ACCOUNT_CREATION_ROLE_CODES } from '@isieco/shared';
 
 const authId = '11111111-1111-4111-8111-111111111111';
 const userId = '22222222-2222-4222-8222-222222222222';
@@ -22,6 +23,19 @@ function profileRow(overrides = {}) {
     ...overrides,
   };
 }
+
+test('account creation exposes exactly the seven non-administrative business roles', () => {
+  assert.deepEqual([...ACCOUNT_CREATION_ROLE_CODES], [
+    'CITOYEN',
+    'AGENT_QUALIFICATION',
+    'RESPONSABLE_TRAITEMENT',
+    'RESPONSABLE_AFFECTATION',
+    'AGENT_TERRAIN',
+    'VERIFICATEUR_CLOTURE',
+    'GESTIONNAIRE_REFERENTIEL',
+  ]);
+  assert.ok(!ACCOUNT_CREATION_ROLE_CODES.includes('ADMINISTRATEUR_COMPTES'));
+});
 
 test('refuses to provision a profile before email confirmation', async () => {
   const service = new AccountsService({});
