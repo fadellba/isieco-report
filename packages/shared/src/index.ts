@@ -13,6 +13,18 @@ export const FUNCTIONAL_ROLE_CODES = [
 
 export type FunctionalRole = (typeof FUNCTIONAL_ROLE_CODES)[number];
 
+export const ACCOUNT_CREATION_ROLE_CODES = [
+  'CITOYEN',
+  'AGENT_QUALIFICATION',
+  'RESPONSABLE_TRAITEMENT',
+  'RESPONSABLE_AFFECTATION',
+  'AGENT_TERRAIN',
+  'VERIFICATEUR_CLOTURE',
+  'GESTIONNAIRE_REFERENTIEL',
+] as const;
+
+export type AccountCreationRole = (typeof ACCOUNT_CREATION_ROLE_CODES)[number];
+
 export interface AccountRole {
   code: FunctionalRole;
   libelle: string;
