@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { ACCOUNT_CREATION_ROLE_CODES } from '@isieco/shared';
 
 export class CreateAccountDto {
   @ApiProperty({ format: 'email' })
@@ -25,9 +26,9 @@ export class CreateAccountDto {
   @MaxLength(30)
   telephone?: string;
 
-  @ApiProperty({ enum: ['CITOYEN', 'AGENT_TERRAIN'], example: 'AGENT_TERRAIN' })
-  @IsIn(['CITOYEN', 'AGENT_TERRAIN'])
-  codeRole!: 'CITOYEN' | 'AGENT_TERRAIN';
+  @ApiProperty({ enum: [...ACCOUNT_CREATION_ROLE_CODES], example: 'AGENT_QUALIFICATION' })
+  @IsIn([...ACCOUNT_CREATION_ROLE_CODES])
+  codeRole!: (typeof ACCOUNT_CREATION_ROLE_CODES)[number];
 
   @ApiPropertyOptional({
     minLength: 12,

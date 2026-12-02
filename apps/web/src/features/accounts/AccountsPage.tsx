@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  ACCOUNT_CREATION_ROLE_CODES,
   FUNCTIONAL_ROLE_CODES,
+  type AccountCreationRole,
   type FunctionalRole,
   type AuthenticatedProfile,
 } from '@isieco/shared';
@@ -27,6 +29,16 @@ interface PendingRevocation {
 }
 
 const PAGE_SIZE = 20;
+
+const ACCOUNT_CREATION_ROLE_LABELS: Record<AccountCreationRole, string> = {
+  CITOYEN: 'Citoyen',
+  AGENT_QUALIFICATION: 'Agent de qualification',
+  RESPONSABLE_TRAITEMENT: 'Responsable de traitement',
+  RESPONSABLE_AFFECTATION: 'Responsable d’affectation',
+  AGENT_TERRAIN: 'Agent de terrain',
+  VERIFICATEUR_CLOTURE: 'Vérificateur / responsable de clôture',
+  GESTIONNAIRE_REFERENTIEL: 'Gestionnaire de référentiel',
+};
 
 function messageFromError(error: unknown): string {
   return error instanceof Error ? error.message : 'Une erreur inattendue est survenue.';
@@ -73,7 +85,7 @@ export function AccountsPage() {
     nom: '',
     prenom: '',
     telephone: '',
-    codeRole: 'CITOYEN' as 'CITOYEN' | 'AGENT_TERRAIN',
+    codeRole: 'CITOYEN' as AccountCreationRole,
     motDePasseInitial: '',
   });
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
@@ -350,7 +362,7 @@ export function AccountsPage() {
       {showCreateForm ? (
         <form onSubmit={(event) => void createAccount(event)} className="rounded-2xl border border-line-strong bg-white p-5 shadow-sm">
           <div className="mb-4">
-            <h2 className="text-lg font-extrabold text-ink-900">Inviter un citoyen ou un agent</h2>
+            <h2 className="text-lg font-extrabold text-ink-900">Créer un compte et choisir son rôle</h2>
             <p className="mt-1 text-xs leading-5 text-ink-500">
               {provisioningMode === 'INITIAL_PASSWORD'
                 ? 'Mode de test staging : aucun e-mail ne sera envoyé. Définis un mot de passe initial à transmettre au titulaire par un canal sûr.'
@@ -400,17 +412,20 @@ export function AccountsPage() {
             <label className="block text-xs font-semibold text-ink-600">
               Type de compte
               <select value={newAccount.codeRole}
-                onChange={(event) => setNewAccount((value) => ({ ...value, codeRole: event.target.value as 'CITOYEN' | 'AGENT_TERRAIN' }))}
+                onChange={(event) => setNewAccount((value) => ({ ...value, codeRole: event.target.value as AccountCreationRole }))}
                 className="mt-1 w-full rounded-xl border border-line-strong bg-white px-3 py-2.5 text-sm">
-                <option value="CITOYEN">Citoyen</option>
-                <option value="AGENT_TERRAIN">Agent de terrain</option>
+                {ACCOUNT_CREATION_ROLE_CODES.map((role) => (
+                  <option key={role} value={role}>
+                    {ACCOUNT_CREATION_ROLE_LABELS[role]}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button type="button" onClick={() => setShowCreateForm(false)} className="rounded-xl border border-line-strong px-4 py-2 text-sm font-bold text-ink-600">Annuler</button>
             <button type="submit" disabled={creatingAccount} className="rounded-xl bg-brand-forest px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
-              {creatingAccount ? 'Envoi de l’invitation…' : 'Créer et envoyer l’invitation'}
+              {creatingAccount ? 'Création…' : 'Créer le compte'}
             </button>
           </div>
         </form>
