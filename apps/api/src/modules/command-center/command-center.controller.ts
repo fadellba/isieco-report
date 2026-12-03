@@ -58,7 +58,7 @@ export class CommandCenterController {
   @ApiOkResponse({ type: StatisticsResponseDto })
   @ApiBadRequestResponse({ description: 'Périodicité non prise en charge.' })
   @ApiUnauthorizedResponse({ description: 'Jeton Supabase absent ou invalide.' })
-  @ApiForbiddenResponse({ description: 'Un rôle back-office autorisé est requis.' })
+  @ApiForbiddenResponse({ description: 'Le rôle ADMINISTRATEUR_COMPTES est requis.' })
   getStatistics(@Query() query: StatisticsQueryDto, @CurrentAuthUser() _user: User) {
     return this.commandCenter.getStatistics(query.period);
   }
@@ -72,7 +72,7 @@ export class CommandCenterController {
   @ApiOkResponse({ type: CommandCenterOverviewResponseDto })
   @ApiBadRequestResponse({ description: 'Les bornes du viewport doivent être fournies ensemble et respecter les plages latitude/longitude ; le curseur doit être un jeton cartographique valide.' })
   @ApiUnauthorizedResponse({ description: 'Jeton Supabase absent ou invalide.' })
-  @ApiForbiddenResponse({ description: 'Un rôle back-office autorisé est requis.' })
+  @ApiForbiddenResponse({ description: 'Le rôle ADMINISTRATEUR_COMPTES est requis.' })
   getOverview(
     @Query() query: CommandCenterQueryDto,
     @CurrentAuthUser() _user: User,
