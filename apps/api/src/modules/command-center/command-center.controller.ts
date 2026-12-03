@@ -26,14 +26,6 @@ import { CommandCenterService } from './command-center.service.js';
 @ApiTags('command-center')
 @ApiBearerAuth()
 @UseGuards(SupabaseAuthGuard, RolesGuard)
-@Roles(
-  'AGENT_QUALIFICATION',
-  'RESPONSABLE_TRAITEMENT',
-  'RESPONSABLE_AFFECTATION',
-  'VERIFICATEUR_CLOTURE',
-  'GESTIONNAIRE_REFERENTIEL',
-  'ADMINISTRATEUR_COMPTES',
-)
 @Controller('command-center')
 export class CommandCenterController {
   constructor(
@@ -42,21 +34,23 @@ export class CommandCenterController {
   ) {}
 
   @Sse('events')
+  @Roles('ADMINISTRATEUR_COMPTES')
   @Header('Cache-Control', 'no-cache, no-transform')
   @Header('X-Accel-Buffering', 'no')
   @ApiOperation({
     summary: 'Diffuse les invalidations de la carte du centre de commandement',
-    description: 'Flux réservé aux comptes actifs porteurs de l’un des rôles AGENT_QUALIFICATION, RESPONSABLE_TRAITEMENT, RESPONSABLE_AFFECTATION, VERIFICATEUR_CLOTURE, GESTIONNAIRE_REFERENTIEL ou ADMINISTRATEUR_COMPTES. Les messages ne contiennent aucune donnée métier : ils signalent uniquement qu’une nouvelle lecture de l’API est nécessaire. La connexion est renouvelée toutes les 60 secondes pour réévaluer l’authentification et les habilitations.',
+    description: 'Flux réservé aux comptes actifs disposant du rôle ADMINISTRATEUR_COMPTES. Les messages ne contiennent aucune donnée métier : ils signalent uniquement qu’une nouvelle lecture de l’API est nécessaire. La connexion est renouvelée toutes les 60 secondes pour réévaluer l’authentification et les habilitations.',
   })
   @ApiProduces('text/event-stream')
   @ApiOkResponse({ description: 'Flux SSE command_center_changed et heartbeats.' })
   @ApiUnauthorizedResponse({ description: 'Jeton Supabase absent ou invalide.' })
-  @ApiForbiddenResponse({ description: 'Un rôle back-office autorisé est requis.' })
+  @ApiForbiddenResponse({ description: 'Le rôle ADMINISTRATEUR_COMPTES est requis.' })
   streamEvents(): Observable<MessageEvent> {
     return this.commandCenterEvents.stream();
   }
 
   @Get('statistics')
+  @Roles('ADMINISTRATEUR_COMPTES')
   @ApiOperation({
     summary: 'Fournit les statistiques et agrégats du pilotage opérationnel',
     description: 'Périodes disponibles : jour, semaine, mois, semestre et année. Les séries agrègent les dates de création des signalements, dossiers, affectations et interventions ; les vérifications conformes sont comptées séparément.',
@@ -70,9 +64,10 @@ export class CommandCenterController {
   }
 
   @Get('overview')
+  @Roles('ADMINISTRATEUR_COMPTES')
   @ApiOperation({
     summary: 'Fournit les indicateurs opérationnels et les entités géolocalisées',
-    description: 'Réservé aux comptes back-office actifs. Les marqueurs sont issus des dossiers ouverts et des signalements non rattachés disposant de coordonnées. Les données personnelles et les identifiants des agents ne sont pas exposés.',
+    description: 'Réservé aux comptes actifs disposant du rôle ADMINISTRATEUR_COMPTES. Les marqueurs sont issus des dossiers ouverts et des signalements non rattachés disposant de coordonnées. Les données personnelles et les identifiants des agents ne sont pas exposés.',
   })
   @ApiOkResponse({ type: CommandCenterOverviewResponseDto })
   @ApiBadRequestResponse({ description: 'Les bornes du viewport doivent être fournies ensemble et respecter les plages latitude/longitude ; le curseur doit être un jeton cartographique valide.' })
