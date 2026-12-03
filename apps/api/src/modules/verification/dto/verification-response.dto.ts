@@ -10,6 +10,9 @@ export class VerificationPhotoDto {
   @ApiProperty({ format: 'date-time' })
   dateAjout!: Date;
 
+  @ApiProperty({ enum: ['AVANT_INTERVENTION', 'APRES_INTERVENTION'] })
+  contextePhoto!: string;
+
   @ApiProperty({ example: 'PRIVEE' })
   etatPublication!: string;
 }
@@ -23,9 +26,6 @@ export class VerificationCitizenPhotoDto {
 
   @ApiProperty({ format: 'date-time' })
   dateAjout!: Date;
-
-  @ApiProperty({ enum: ['AVANT_INTERVENTION', 'APRES_INTERVENTION'] })
-  contextePhoto!: string;
 
   @ApiProperty({ enum: ['PRIVEE'] })
   etatPublication!: string;
