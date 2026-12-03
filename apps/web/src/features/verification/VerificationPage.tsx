@@ -6,9 +6,24 @@ import { ManagementTable } from '../../components/ManagementTable';
 
 interface VerificationPhoto {
   idPhotoIntervention: string;
+  contextePhoto: 'AVANT_INTERVENTION' | 'APRES_INTERVENTION';
   description: string | null;
   dateAjout: string;
   etatPublication: string;
+}
+
+interface VerificationCitizenPhoto {
+  idPhotoSignalement: string;
+  description: string | null;
+  dateAjout: string;
+  etatPublication: string;
+}
+
+interface VerificationCitizenReport {
+  idSignalement: string;
+  dateSoumission: string | null;
+  description: string | null;
+  photos: VerificationCitizenPhoto[];
 }
 
 interface VerificationItem {
@@ -24,6 +39,7 @@ interface VerificationItem {
       etatPriseEnCharge: string;
       referenceDossier: string;
       statutDossier: string;
+      signalements: VerificationCitizenReport[];
     };
   };
   intervention: {
@@ -200,7 +216,8 @@ export function VerificationPage() {
 
   async function loadPhoto(item: VerificationItem, photo: VerificationPhoto) {
     const assignmentId = item.affectation.idAffectation;
-    const key = photo.idPhotoIntervention;
+    const photoId = photo.idPhotoIntervention;
+    const key = 'intervention:' + photoId;
     const cached = photoLinks[key];
     if (cached && cached.expiresAt > Date.now() + 5000) return;
 
@@ -208,7 +225,29 @@ export function VerificationPage() {
     setError(null);
     try {
       const response = await api.request<SignedPhotoUrl>(
-        '/verification/assignments/' + assignmentId + '/photos/' + key + '/url',
+        '/verification/assignments/' + assignmentId + '/photos/' + photoId + '/url',
+      );
+      const expiresAt = Date.now() + response.expiresInSeconds * 1000;
+      setPhotoLinks((current) => ({ ...current, [key]: { url: response.signedUrl, expiresAt } }));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setPhotoLoading(null);
+    }
+  }
+
+  async function loadCitizenPhoto(item: VerificationItem, photo: VerificationCitizenPhoto) {
+    const assignmentId = item.affectation.idAffectation;
+    const photoId = photo.idPhotoSignalement;
+    const key = 'citizen:' + photoId;
+    const cached = photoLinks[key];
+    if (cached && cached.expiresAt > Date.now() + 5000) return;
+
+    setPhotoLoading(key);
+    setError(null);
+    try {
+      const response = await api.request<SignedPhotoUrl>(
+        '/verification/assignments/' + assignmentId + '/citizen-photos/' + photoId + '/url',
       );
       const expiresAt = Date.now() + response.expiresInSeconds * 1000;
       setPhotoLinks((current) => ({ ...current, [key]: { url: response.signedUrl, expiresAt } }));
@@ -439,7 +478,13 @@ export function VerificationPage() {
             {
               key: 'proofs',
               label: 'Preuves',
-              render: (queueItem) => queueItem.intervention.photos.length + ' photo(s)',
+              render: (queueItem) => {
+                const citizenCount = queueItem.affectation.contenuDossier.signalements.reduce(
+                  (count, report) => count + report.photos.length,
+                  0,
+                );
+                return citizenCount + ' citoyenne(s) · ' + queueItem.intervention.photos.length + ' terrain';
+              },
             },
             {
               key: 'actions',
@@ -449,8 +494,17 @@ export function VerificationPage() {
                 const item = details[id] ?? queueItem;
                 const isOpen = expandedId === id;
                 const ownIntervention = item.intervention.renseignePar === profile?.utilisateurId;
+                const hasBeforePhoto = item.intervention.photos.some(
+                  (photo) => photo.contextePhoto === 'AVANT_INTERVENTION',
+                );
+                const hasAfterPhoto = item.intervention.photos.some(
+                  (photo) => photo.contextePhoto === 'APRES_INTERVENTION',
+                );
                 const canValidate =
-                  item.intervention.resultatIntervention === 'TERMINEE' && !ownIntervention;
+                  item.intervention.resultatIntervention === 'TERMINEE' &&
+                  hasBeforePhoto &&
+                  hasAfterPhoto &&
+                  !ownIntervention;
                 return (
                   <details>
                     <summary>Examiner le compte rendu</summary>
@@ -489,7 +543,7 @@ export function VerificationPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs text-ink-500">
-                    {item.intervention.photos.length} preuve(s) photo · état du dossier :{' '}
+                    {item.affectation.contenuDossier.signalements.reduce((count, report) => count + report.photos.length, 0)} photo(s) citoyenne(s) · {item.intervention.photos.length} photo(s) terrain · état du dossier :{' '}
                     {item.affectation.contenuDossier.statutDossier}
                   </p>
                   <button
