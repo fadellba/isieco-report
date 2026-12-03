@@ -150,6 +150,7 @@ test('requires before/after photos before submitting a completed intervention', 
 test('allows an impossible intervention with a documented before photo and exception reason', async () => {
   let updateData = null;
   const tx = {
+    $executeRaw: async () => 1,
     intervention: {
       findUnique: async () => currentIntervention(),
       updateMany: async ({ data }) => { updateData = data; return { count: 1 }; },
