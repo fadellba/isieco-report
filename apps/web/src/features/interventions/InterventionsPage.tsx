@@ -44,6 +44,7 @@ interface Intervention {
   compteRendu: string | null;
   motifException: string | null;
   renseignePar: string;
+  photos: Array<{ idPhotoIntervention: string; contextePhoto: 'AVANT_INTERVENTION' | 'APRES_INTERVENTION' }>;
   verification: {
     dateVerification: string;
     resultatVerification: 'CONFORME' | 'A_REPRENDRE';
@@ -311,6 +312,15 @@ export function InterventionsPage() {
     const motifException = String(data.get('motifException') ?? '').trim();
     if (compteRendu.length < 20) {
       setError('Le compte rendu doit contenir au moins 20 caractères.');
+      return;
+    }
+    const photoContexts = new Set(intervention.photos.map((photo) => photo.contextePhoto));
+    if (!photoContexts.has('AVANT_INTERVENTION') || (resultatIntervention !== 'IMPOSSIBLE' && !photoContexts.has('APRES_INTERVENTION'))) {
+      setError(
+        resultatIntervention === 'IMPOSSIBLE'
+          ? 'Ajoutez une photo avant intervention ou du constat initial.'
+          : 'Ajoutez une photo avant et une photo après intervention avant de transmettre le compte rendu.',
+      );
       return;
     }
     if (resultatIntervention !== 'TERMINEE' && motifException.length < 5) {
@@ -711,6 +721,9 @@ export function InterventionsPage() {
                               <h5 className="text-xs font-bold text-ink-700">
                                 Ajouter une preuve photo
                               </h5>
+                              <p className="text-[11px] text-ink-500">
+                                Avant : {latest.photos.some((photo) => photo.contextePhoto === 'AVANT_INTERVENTION') ? 'enregistrée' : 'manquante'} · Après : {latest.photos.some((photo) => photo.contextePhoto === 'APRES_INTERVENTION') ? 'enregistrée' : 'manquante'}
+                              </p>
                               <label className={labelClass}>
                                 Photo (JPEG, PNG ou WebP, 10 MiB maximum)
                                 <input
@@ -723,14 +736,10 @@ export function InterventionsPage() {
                               </label>
                               <label className={labelClass}>
                                 Contexte de la photo
-                                <input
-                                  name="contextePhoto"
-                                  required
-                                  minLength={3}
-                                  maxLength={100}
-                                  className={inputClass}
-                                  placeholder="Avant collecte, après intervention…"
-                                />
+                                <select name="contextePhoto" required className={inputClass}>
+                                  <option value="AVANT_INTERVENTION">Avant intervention</option>
+                                  <option value="APRES_INTERVENTION">Après intervention</option>
+                                </select>
                               </label>
                               <label className={labelClass}>
                                 Description (facultative)

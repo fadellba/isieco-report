@@ -1,11 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class UploadInterventionPhotoDto {
-  @ApiProperty({ minLength: 3, maxLength: 100, example: 'Après intervention' })
+  @ApiProperty({ enum: ['AVANT_INTERVENTION', 'APRES_INTERVENTION'], example: 'AVANT_INTERVENTION' })
   @IsString()
-  @MinLength(3)
-  @MaxLength(100)
+  @IsIn(['AVANT_INTERVENTION', 'APRES_INTERVENTION'])
   contextePhoto!: string;
 
   @ApiPropertyOptional({ maxLength: 500 })

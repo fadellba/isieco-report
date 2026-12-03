@@ -6,9 +6,24 @@ import { ManagementTable } from '../../components/ManagementTable';
 
 interface VerificationPhoto {
   idPhotoIntervention: string;
+  contextePhoto: 'AVANT_INTERVENTION' | 'APRES_INTERVENTION';
   description: string | null;
   dateAjout: string;
   etatPublication: string;
+}
+
+interface VerificationCitizenPhoto {
+  idPhotoSignalement: string;
+  description: string | null;
+  dateAjout: string;
+  etatPublication: string;
+}
+
+interface VerificationCitizenReport {
+  idSignalement: string;
+  dateSoumission: string | null;
+  description: string | null;
+  photos: VerificationCitizenPhoto[];
 }
 
 interface VerificationItem {
@@ -24,6 +39,7 @@ interface VerificationItem {
       etatPriseEnCharge: string;
       referenceDossier: string;
       statutDossier: string;
+      signalements: VerificationCitizenReport[];
     };
   };
   intervention: {
@@ -200,7 +216,8 @@ export function VerificationPage() {
 
   async function loadPhoto(item: VerificationItem, photo: VerificationPhoto) {
     const assignmentId = item.affectation.idAffectation;
-    const key = photo.idPhotoIntervention;
+    const photoId = photo.idPhotoIntervention;
+    const key = 'intervention:' + photoId;
     const cached = photoLinks[key];
     if (cached && cached.expiresAt > Date.now() + 5000) return;
 
@@ -208,7 +225,29 @@ export function VerificationPage() {
     setError(null);
     try {
       const response = await api.request<SignedPhotoUrl>(
-        '/verification/assignments/' + assignmentId + '/photos/' + key + '/url',
+        '/verification/assignments/' + assignmentId + '/photos/' + photoId + '/url',
+      );
+      const expiresAt = Date.now() + response.expiresInSeconds * 1000;
+      setPhotoLinks((current) => ({ ...current, [key]: { url: response.signedUrl, expiresAt } }));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setPhotoLoading(null);
+    }
+  }
+
+  async function loadCitizenPhoto(item: VerificationItem, photo: VerificationCitizenPhoto) {
+    const assignmentId = item.affectation.idAffectation;
+    const photoId = photo.idPhotoSignalement;
+    const key = 'citizen:' + photoId;
+    const cached = photoLinks[key];
+    if (cached && cached.expiresAt > Date.now() + 5000) return;
+
+    setPhotoLoading(key);
+    setError(null);
+    try {
+      const response = await api.request<SignedPhotoUrl>(
+        '/verification/assignments/' + assignmentId + '/citizen-photos/' + photoId + '/url',
       );
       const expiresAt = Date.now() + response.expiresInSeconds * 1000;
       setPhotoLinks((current) => ({ ...current, [key]: { url: response.signedUrl, expiresAt } }));
@@ -439,7 +478,13 @@ export function VerificationPage() {
             {
               key: 'proofs',
               label: 'Preuves',
-              render: (queueItem) => queueItem.intervention.photos.length + ' photo(s)',
+              render: (queueItem) => {
+                const citizenCount = queueItem.affectation.contenuDossier.signalements.reduce(
+                  (count, report) => count + report.photos.length,
+                  0,
+                );
+                return citizenCount + ' citoyenne(s) · ' + queueItem.intervention.photos.length + ' terrain';
+              },
             },
             {
               key: 'actions',
@@ -449,8 +494,17 @@ export function VerificationPage() {
                 const item = details[id] ?? queueItem;
                 const isOpen = expandedId === id;
                 const ownIntervention = item.intervention.renseignePar === profile?.utilisateurId;
+                const hasBeforePhoto = item.intervention.photos.some(
+                  (photo) => photo.contextePhoto === 'AVANT_INTERVENTION',
+                );
+                const hasAfterPhoto = item.intervention.photos.some(
+                  (photo) => photo.contextePhoto === 'APRES_INTERVENTION',
+                );
                 const canValidate =
-                  item.intervention.resultatIntervention === 'TERMINEE' && !ownIntervention;
+                  item.intervention.resultatIntervention === 'TERMINEE' &&
+                  hasBeforePhoto &&
+                  hasAfterPhoto &&
+                  !ownIntervention;
                 return (
                   <details>
                     <summary>Examiner le compte rendu</summary>
@@ -489,7 +543,7 @@ export function VerificationPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs text-ink-500">
-                    {item.intervention.photos.length} preuve(s) photo · état du dossier :{' '}
+                    {item.affectation.contenuDossier.signalements.reduce((count, report) => count + report.photos.length, 0)} photo(s) citoyenne(s) · {item.intervention.photos.length} photo(s) terrain · état du dossier :{' '}
                     {item.affectation.contenuDossier.statutDossier}
                   </p>
                   <button
@@ -522,7 +576,58 @@ export function VerificationPage() {
                     </div>
 
                     <div>
-                      <h4 className="text-xs font-bold text-ink-700">Preuves photo privées</h4>
+                      <h4 className="text-xs font-bold text-ink-700">Photos du signalement citoyen</h4>
+                      {item.affectation.contenuDossier.signalements.every((report) => report.photos.length === 0) ? (
+                        <p className="mt-2 text-xs text-ink-500">Aucune photo citoyenne rattachée à ce dossier.</p>
+                      ) : (
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {item.affectation.contenuDossier.signalements.flatMap((report) =>
+                            report.photos.map((photo) => {
+                              const key = 'citizen:' + photo.idPhotoSignalement;
+                              const link = photoLinks[key];
+                              const activeLink = link && link.expiresAt > Date.now() ? link : null;
+                              return (
+                                <div key={photo.idPhotoSignalement} className="rounded-lg border border-line-strong bg-white p-3">
+                                  {activeLink ? (
+                                    <img
+                                      src={activeLink.url}
+                                      alt={photo.description || 'Photo initiale du signalement citoyen'}
+                                      referrerPolicy="no-referrer"
+                                      className="aspect-video w-full rounded-md bg-surface-soft object-contain"
+                                    />
+                                  ) : (
+                                    <div className="flex aspect-video items-center justify-center rounded-md bg-surface-soft text-xs text-ink-400">
+                                      Aperçu non chargé
+                                    </div>
+                                  )}
+                                  <p className="mt-2 text-xs font-semibold text-ink-700">
+                                    {photo.description || 'Photo initiale du dépôt'}
+                                  </p>
+                                  <p className="mt-1 text-[10px] text-ink-500">
+                                    Signalement du {dateLabel(report.dateSoumission)} · photo ajoutée le {dateLabel(photo.dateAjout)}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => void loadCitizenPhoto(item, photo)}
+                                    disabled={photoLoading === key}
+                                    className="mt-2 text-xs font-bold text-brand-forest disabled:opacity-50"
+                                  >
+                                    {photoLoading === key
+                                      ? 'Chargement…'
+                                      : activeLink
+                                        ? 'Renouveler le lien'
+                                        : 'Voir la photo (60 s)'}
+                                  </button>
+                                </div>
+                              );
+                            }),
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <h4 className="text-xs font-bold text-ink-700">Preuves photo de l’intervention</h4>
                       {ownIntervention ? (
                         <p className="mt-2 text-xs text-amber-800">
                           Les preuves d’une intervention ne sont pas consultables par son propre
@@ -535,7 +640,8 @@ export function VerificationPage() {
                       {!ownIntervention ? (
                         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                           {item.intervention.photos.map((photo) => {
-                            const link = photoLinks[photo.idPhotoIntervention];
+                            const key = 'intervention:' + photo.idPhotoIntervention;
+                            const link = photoLinks[key];
                             const activeLink = link && link.expiresAt > Date.now() ? link : null;
                             return (
                               <div
@@ -554,7 +660,10 @@ export function VerificationPage() {
                                     Aperçu non chargé
                                   </div>
                                 )}
-                                <p className="mt-2 text-xs font-semibold text-ink-700">
+                                <p className="mt-2 text-xs font-bold text-ink-800">
+                                  {photo.contextePhoto === 'AVANT_INTERVENTION' ? 'Avant intervention' : 'Après intervention'}
+                                </p>
+                                <p className="mt-1 text-xs font-semibold text-ink-700">
                                   {photo.description || 'Sans description'}
                                 </p>
                                 <p className="mt-1 text-[10px] text-ink-500">
@@ -563,10 +672,10 @@ export function VerificationPage() {
                                 <button
                                   type="button"
                                   onClick={() => void loadPhoto(item, photo)}
-                                  disabled={photoLoading === photo.idPhotoIntervention}
+                                  disabled={photoLoading === key}
                                   className="mt-2 text-xs font-bold text-brand-forest disabled:opacity-50"
                                 >
-                                  {photoLoading === photo.idPhotoIntervention
+                                  {photoLoading === key
                                     ? 'Chargement…'
                                     : activeLink
                                       ? 'Renouveler le lien'
@@ -616,8 +725,11 @@ export function VerificationPage() {
                             </>
                           ) : (
                             <p className="mt-2 text-xs text-amber-800">
-                              Une décision conforme n’est autorisée que pour un résultat terrain «
-                              TERMINEE ».
+                              {item.intervention.resultatIntervention !== 'TERMINEE'
+                                ? 'Une décision conforme n’est autorisée que pour un résultat terrain « TERMINEE ».'
+                                : !hasBeforePhoto || !hasAfterPhoto
+                                  ? 'Validation bloquée : les photos avant et après intervention manquent. Demandez une reprise pour compléter les preuves.'
+                                  : 'Les conditions de validation ne sont pas réunies.'}
                             </p>
                           )}
                         </section>

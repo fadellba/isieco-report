@@ -105,7 +105,7 @@ export class InterventionsController {
       type: 'object',
       properties: {
         file: { type: 'string', format: 'binary' },
-        contextePhoto: { type: 'string', minLength: 3, maxLength: 100 },
+        contextePhoto: { type: 'string', enum: ['AVANT_INTERVENTION', 'APRES_INTERVENTION'] },
         description: { type: 'string', maxLength: 500 },
       },
       required: ['file', 'contextePhoto'],
@@ -146,12 +146,12 @@ export class InterventionsController {
   @Post(':idIntervention/submit')
   @ApiOperation({
     summary: 'Soumet le compte rendu et le résultat d’une intervention',
-    description: 'Un résultat partiel ou impossible exige un motif d’exception. Seul l’agent qui a démarré l’intervention peut soumettre son compte rendu.',
+    description: 'Un résultat TERMINEE ou PARTIELLE exige une photo AVANT_INTERVENTION et une photo APRES_INTERVENTION. Un résultat IMPOSSIBLE exige une photo AVANT_INTERVENTION et un motif d’exception. Seul l’agent qui a démarré l’intervention peut soumettre son compte rendu.',
   })
   @ApiParam({ name: 'idIntervention', format: 'uuid' })
   @ApiOkResponse({ type: InterventionResponseDto })
   @ApiBadRequestResponse({ description: 'Compte rendu ou motif d’exception invalide.' })
-  @ApiConflictResponse({ description: 'Intervention ou affectation non ouverte.' })
+  @ApiConflictResponse({ description: 'Intervention ou affectation non ouverte, ou preuves photo requises absentes.' })
   @ApiNotFoundResponse({ description: 'Intervention introuvable.' })
   @ApiForbiddenResponse({ description: 'Rôle AGENT_TERRAIN, auteur initial et appartenance active à l’équipe requis.' })
   submit(

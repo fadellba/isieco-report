@@ -213,7 +213,7 @@ export interface InterventionPhotoUploadResponse {
 export async function uploadInterventionPhoto(
   interventionId: string,
   photo: { uri: string; name: string; type: string },
-  contextePhoto: string,
+  contextePhoto: 'AVANT_INTERVENTION' | 'APRES_INTERVENTION',
   description?: string,
 ): Promise<InterventionPhotoUploadResponse> {
   const body = new FormData();

@@ -27,7 +27,7 @@ const pendingInterventionSelect = {
   renseignePar: true,
   photos: {
     orderBy: [{ dateAjout: 'asc' as const }, { idPhotoIntervention: 'asc' as const }],
-    select: { idPhotoIntervention: true, description: true, dateAjout: true },
+    select: { idPhotoIntervention: true, contextePhoto: true, description: true, dateAjout: true },
   },
   affectation: {
     select: {
@@ -43,7 +43,24 @@ const pendingInterventionSelect = {
           idTypeDechet: true,
           etatContenuDossier: true,
           etatPriseEnCharge: true,
-          dossier: { select: { referenceDossier: true, statutDossier: true } },
+          dossier: {
+            select: {
+              referenceDossier: true,
+              statutDossier: true,
+              signalements: {
+                orderBy: [{ dateSoumission: 'asc' }, { idSignalement: 'asc' }],
+                select: {
+                  idSignalement: true,
+                  dateSoumission: true,
+                  description: true,
+                  photos: {
+                    orderBy: [{ dateAjout: 'asc' }, { idPhotoSignalement: 'asc' }],
+                    select: { idPhotoSignalement: true, description: true, dateAjout: true },
+                  },
+                },
+              },
+            },
+          },
         },
       },
     },
@@ -99,6 +116,12 @@ export class VerificationService {
           etatPriseEnCharge: intervention.affectation.contenuDossier.etatPriseEnCharge,
           referenceDossier: intervention.affectation.contenuDossier.dossier.referenceDossier,
           statutDossier: intervention.affectation.contenuDossier.dossier.statutDossier,
+          signalements: intervention.affectation.contenuDossier.dossier.signalements.map((signalement) => ({
+            idSignalement: signalement.idSignalement,
+            dateSoumission: signalement.dateSoumission,
+            description: signalement.description,
+            photos: signalement.photos.map((photo) => ({ ...photo, etatPublication: 'PRIVEE' })),
+          })),
         },
       },
       intervention: {
@@ -181,6 +204,37 @@ export class VerificationService {
     return this.storage.createSignedUrl(photo.referencePhoto);
   }
 
+  async createCitizenPhotoUrl(idAffectation: string, idPhotoSignalement: string, authUserId: string) {
+    const actorId = await this.actorId(authUserId);
+    const pending = await this.prisma.intervention.findFirst({
+      where: {
+        idAffectation,
+        renseignePar: { not: actorId },
+        statutIntervention: 'SOUMISE',
+        dateSoumissionCompteRendu: { not: null },
+        verification: null,
+      },
+      orderBy: [{ dateSoumissionCompteRendu: 'desc' }, { idIntervention: 'desc' }],
+      select: {
+        affectation: { select: { contenuDossier: { select: { idDossier: true } } } },
+      },
+    });
+    if (!pending) throw new ConflictException('Ce compte rendu n’est plus en attente de vérification.');
+
+    const photo = await this.prisma.photoSignalement.findFirst({
+      where: {
+        idPhotoSignalement,
+        signalement: { idDossier: pending.affectation.contenuDossier.idDossier },
+      },
+      select: { referencePhoto: true, dateExpiration: true, mediaPurgeAt: true },
+    });
+    const now = new Date();
+    if (!photo || photo.dateExpiration <= now || (photo.mediaPurgeAt && photo.mediaPurgeAt <= now)) {
+      throw new NotFoundException('Photo du signalement introuvable ou expirée pour ce dossier.');
+    }
+    return this.storage.createSignedUrl(photo.referencePhoto);
+  }
+
   async decide(idAffectation: string, dto: DecideVerificationDto, authUserId: string) {
     const actorId = await this.actorId(authUserId);
     const result = dto.resultatVerification;
@@ -204,6 +258,7 @@ export class VerificationService {
             idAffectation: true,
             renseignePar: true,
             resultatIntervention: true,
+            photos: { select: { contextePhoto: true } },
             affectation: {
               select: {
                 idAffectation: true,
@@ -241,6 +296,13 @@ export class VerificationService {
         }
         if (result === 'CONFORME' && intervention.resultatIntervention !== 'TERMINEE') {
           throw new ConflictException('Seul un résultat terrain TERMINEE peut être validé conforme. Un résultat partiel ou impossible doit faire l’objet d’une reprise.');
+        }
+        if (result === 'CONFORME') {
+          const hasBeforePhoto = intervention.photos.some((photo) => photo.contextePhoto === 'AVANT_INTERVENTION');
+          const hasAfterPhoto = intervention.photos.some((photo) => photo.contextePhoto === 'APRES_INTERVENTION');
+          if (!hasBeforePhoto || !hasAfterPhoto) {
+            throw new ConflictException('Validation impossible : les preuves photo avant et après intervention sont obligatoires. Demandez une reprise pour compléter les preuves.');
+          }
         }
 
         const now = new Date();

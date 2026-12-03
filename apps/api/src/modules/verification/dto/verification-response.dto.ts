@@ -10,8 +10,39 @@ export class VerificationPhotoDto {
   @ApiProperty({ format: 'date-time' })
   dateAjout!: Date;
 
+  @ApiProperty({ enum: ['AVANT_INTERVENTION', 'APRES_INTERVENTION'] })
+  contextePhoto!: string;
+
   @ApiProperty({ example: 'PRIVEE' })
   etatPublication!: string;
+}
+
+export class VerificationCitizenPhotoDto {
+  @ApiProperty({ format: 'uuid' })
+  idPhotoSignalement!: string;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  description!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  dateAjout!: Date;
+
+  @ApiProperty({ enum: ['PRIVEE'] })
+  etatPublication!: string;
+}
+
+export class VerificationCitizenReportDto {
+  @ApiProperty({ format: 'uuid' })
+  idSignalement!: string;
+
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
+  dateSoumission!: Date | null;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  description!: string | null;
+
+  @ApiProperty({ type: [VerificationCitizenPhotoDto] })
+  photos!: VerificationCitizenPhotoDto[];
 }
 
 export class VerificationInterventionDto {
@@ -61,6 +92,9 @@ export class VerificationContentDto {
 
   @ApiProperty()
   statutDossier!: string;
+
+  @ApiProperty({ type: [VerificationCitizenReportDto], description: 'Signalements citoyens rattachés au dossier et leurs photos initiales privées.' })
+  signalements!: VerificationCitizenReportDto[];
 }
 
 export class VerificationAssignmentDto {

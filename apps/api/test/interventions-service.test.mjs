@@ -101,6 +101,12 @@ test('submits the intervention report and records a business audit event', async
       findUniqueOrThrow: async () => responseRow(),
     },
     appartenanceEquipe: membership,
+    photoIntervention: {
+      findMany: async () => [
+        { contextePhoto: 'AVANT_INTERVENTION' },
+        { contextePhoto: 'APRES_INTERVENTION' },
+      ],
+    },
   };
   const prisma = actorPrisma();
   prisma.$transaction = async (operation, options) => {
@@ -119,6 +125,50 @@ test('submits the intervention report and records a business audit event', async
   assert.equal(calls.isolation, 'Serializable');
   assert.equal(result.idIntervention, interventionId);
   assert.equal(calls.audit, 1);
+});
+
+test('requires before/after photos before submitting a completed intervention', async () => {
+  const tx = {
+    intervention: { findUnique: async () => currentIntervention() },
+    appartenanceEquipe: { findFirst: async () => ({ idEquipe: teamId }) },
+    photoIntervention: { findMany: async () => [{ contextePhoto: 'AVANT_INTERVENTION' }] },
+    interventionUpdateMustNotRun: true,
+  };
+  const prisma = actorPrisma();
+  prisma.$transaction = async (operation) => operation(tx);
+  const service = new InterventionsService(prisma, {});
+
+  await assert.rejects(
+    service.submitIntervention(interventionId, {
+      resultatIntervention: 'TERMINEE',
+      compteRendu: 'La zone a été nettoyée et les déchets collectés.',
+    }, authId),
+    ConflictException,
+  );
+});
+
+test('allows an impossible intervention with a documented before photo and exception reason', async () => {
+  let updateData = null;
+  const tx = {
+    $executeRaw: async () => 1,
+    intervention: {
+      findUnique: async () => currentIntervention(),
+      updateMany: async ({ data }) => { updateData = data; return { count: 1 }; },
+      findUniqueOrThrow: async () => responseRow(),
+    },
+    appartenanceEquipe: { findFirst: async () => ({ idEquipe: teamId }) },
+    photoIntervention: { findMany: async () => [{ contextePhoto: 'AVANT_INTERVENTION' }] },
+  };
+  const prisma = actorPrisma();
+  prisma.$transaction = async (operation) => operation(tx);
+  const service = new InterventionsService(prisma, {});
+
+  await service.submitIntervention(interventionId, {
+    resultatIntervention: 'IMPOSSIBLE',
+    compteRendu: 'Accès impossible à la zone pour cause de blocage.',
+    motifException: 'Accès à la zone bloqué.',
+  }, authId);
+  assert.equal(updateData.resultatIntervention, 'IMPOSSIBLE');
 });
 
 test('creates a temporary photo URL only for an active member of the intervention team', async () => {
