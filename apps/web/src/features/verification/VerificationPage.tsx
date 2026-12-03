@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../app/auth-context';
 import { api } from '../../lib/api';
+import { readPersistentDraft, savePersistentDraft } from '../../app/draft-storage';
 import { FeedbackBanner, StatusBadge, type StatusTone } from '../../components/StatusBadge';
 import { ManagementTable } from '../../components/ManagementTable';
+
+interface VerificationDraft {
+  page: number;
+  expandedId: string | null;
+  motifs: Record<string, string>;
+  validationMotifs: Record<string, string>;
+  search: string;
+  filter: VerificationFilter;
+}
 
 interface VerificationPhoto {
   idPhotoIntervention: string;
@@ -133,6 +143,7 @@ function interventionResultTone(
 
 export function VerificationPage() {
   const { profile } = useAuth();
+  const [draftHydrated, setDraftHydrated] = useState(false);
   const [result, setResult] = useState<VerificationPageResponse | null>(null);
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -147,6 +158,38 @@ export function VerificationPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<VerificationFilter>('ALL');
+
+  useEffect(() => {
+    if (!profile?.utilisateurId) return;
+    const saved = readPersistentDraft<VerificationDraft>(
+      profile.utilisateurId,
+      'verification:queue',
+    );
+    if (saved) {
+      setPage(saved.page);
+      setExpandedId(saved.expandedId);
+      setMotifs(saved.motifs);
+      setValidationMotifs(saved.validationMotifs);
+      setSearch(saved.search);
+      setFilter(saved.filter);
+    }
+    setDraftHydrated(true);
+  }, [profile?.utilisateurId]);
+
+  useEffect(() => {
+    if (!profile?.utilisateurId || !draftHydrated) return;
+    const timer = window.setTimeout(() => {
+      savePersistentDraft<VerificationDraft>(profile.utilisateurId, 'verification:queue', {
+        page,
+        expandedId,
+        motifs,
+        validationMotifs,
+        search,
+        filter,
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [profile?.utilisateurId, draftHydrated, page, expandedId, motifs, validationMotifs, search, filter]);
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -297,6 +340,16 @@ export function VerificationPage() {
           }),
         },
       );
+      setMotifs((current) => {
+        const next = { ...current };
+        delete next[assignmentId];
+        return next;
+      });
+      setValidationMotifs((current) => {
+        const next = { ...current };
+        delete next[assignmentId];
+        return next;
+      });
       setNotice(
         resultatVerification === 'CONFORME'
           ? response.dossierCloture
