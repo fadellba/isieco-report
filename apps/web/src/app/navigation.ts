@@ -19,14 +19,7 @@ export const navigationItems: NavigationItem[] = [
     description: 'Analyser l’activité et exporter les rapports périodiques',
     group: 'Opérations',
     icon: 'stats',
-    roles: [
-      'AGENT_QUALIFICATION',
-      'RESPONSABLE_TRAITEMENT',
-      'RESPONSABLE_AFFECTATION',
-      'VERIFICATEUR_CLOTURE',
-      'GESTIONNAIRE_REFERENTIEL',
-      'ADMINISTRATEUR_COMPTES',
-    ],
+    roles: ['ADMINISTRATEUR_COMPTES'],
   },
   {
     to: '/qualification',
