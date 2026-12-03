@@ -14,6 +14,7 @@ import {
   ApiConflictResponse,
   ApiForbiddenResponse,
   ApiOkResponse,
+  ApiNotFoundResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -86,6 +87,25 @@ export class VerificationController {
     @CurrentAuthUser() user: User,
   ) {
     return this.verification.createInterventionPhotoUrl(idAffectation, idPhotoIntervention, user.id);
+  }
+
+  @Get('assignments/:idAffectation/citizen-photos/:idPhotoSignalement/url')
+  @ApiOperation({
+    summary: 'Obtient une URL temporaire vers une photo citoyenne rattachée au dossier vérifié',
+    description: 'L’API vérifie que le signalement appartient au dossier de l’affectation et que le compte rendu est encore en attente. Le lien signé expire après 60 secondes.',
+  })
+  @ApiParam({ name: 'idAffectation', format: 'uuid' })
+  @ApiParam({ name: 'idPhotoSignalement', format: 'uuid' })
+  @ApiOkResponse({ type: SignedMediaUrlResponseDto })
+  @ApiNotFoundResponse({ description: 'Photo introuvable, expirée ou non rattachée à ce dossier.' })
+  @ApiConflictResponse({ description: 'Aucun compte rendu en attente de vérification.' })
+  @ApiForbiddenResponse({ description: 'Rôle VERIFICATEUR_CLOTURE requis.' })
+  createCitizenPhotoUrl(
+    @Param('idAffectation', ParseUUIDPipe) idAffectation: string,
+    @Param('idPhotoSignalement', ParseUUIDPipe) idPhotoSignalement: string,
+    @CurrentAuthUser() user: User,
+  ) {
+    return this.verification.createCitizenPhotoUrl(idAffectation, idPhotoSignalement, user.id);
   }
 
   @Post('assignments/:idAffectation/decision')
