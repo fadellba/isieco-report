@@ -388,7 +388,7 @@ export default function AgentMissionDetailScreen() {
       );
       successHaptic();
       setProof(null);
-      setProofContext('');
+      setProofContext(context === 'AVANT_INTERVENTION' ? 'APRES_INTERVENTION' : 'AVANT_INTERVENTION');
       setProofDescription('');
       setNotice(
         context === 'AVANT_INTERVENTION'
