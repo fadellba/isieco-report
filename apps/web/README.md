@@ -30,7 +30,7 @@ L'application utilise `VITE_API_BASE_URL`, `VITE_SUPABASE_URL` et `VITE_SUPABASE
 | `/dossiers` et `/dossiers/:idDossier` | `RESPONSABLE_TRAITEMENT` | Liste, création, rattachements, priorité et localisation |
 | `/referentiels` | `GESTIONNAIRE_REFERENTIEL` | Types de déchets, équipes, appartenances et compétences |
 | `/affectations` | `RESPONSABLE_AFFECTATION` | Création, suivi, filtres et réaffectation |
-| `/interventions` | `AGENT_TERRAIN` | Équipes du compte, réponses aux missions, démarrage, preuves et comptes rendus |
+| `/interventions` | `AGENT_TERRAIN` | Équipes du compte, réponses aux missions, preuves avant/après et comptes rendus |
 | `/verification` | `VERIFICATEUR_CLOTURE` | File des soumissions, preuves signées, validation ou demande de reprise |
 | `/acces-refuse` | Session active | Page de refus d'accès |
 
@@ -55,13 +55,13 @@ La PR #20 a intégré `/affectations`, réservé au rôle `RESPONSABLE_AFFECTATI
 
 ## Espace Agent terrain — Phase 16
 
-La PR #21 a intégré `/interventions`, réservée au rôle `AGENT_TERRAIN`. L'écran ne propose que les équipes courantes du compte connecté. Il permet de répondre aux affectations de ces équipes, démarrer une intervention acceptée, déposer une preuve JPEG/PNG/WebP via multipart et soumettre un compte rendu. Seul l'agent ayant démarré une intervention voit les commandes de preuve et de soumission ; l'API revérifie l'auteur et l'appartenance à chaque mutation. Une reprise n'est proposée qu'après une décision de vérification `REPRISE`.
+La PR #21 a intégré `/interventions`, réservée au rôle `AGENT_TERRAIN`. L'écran ne propose que les équipes courantes du compte connecté. Il permet de répondre aux affectations de ces équipes, démarrer une intervention acceptée, déposer des preuves JPEG/PNG/WebP classées avant/après via multipart et soumettre un compte rendu. Une intervention terminée ou partielle exige les deux preuves ; une intervention impossible exige au moins le constat initial et un motif. Seul l'agent ayant démarré une intervention voit les commandes de preuve et de soumission ; l'API revérifie l'auteur et l'appartenance à chaque mutation. Une reprise n'est proposée qu'après une décision de vérification `REPRISE`.
 
 Le client HTTP commun laisse le navigateur générer le `Content-Type` multipart et sa frontière lorsqu'un corps `FormData` est transmis.
 
 ## Vérification indépendante — Phase 17
 
-La PR #22 a intégré `/verification`, réservée au rôle `VERIFICATEUR_CLOTURE`. L'espace présente une file paginée des derniers comptes rendus soumis, permet d'examiner le compte rendu et les éléments du dossier, puis de consulter les photos privées au moyen d'URLs signées générées à la demande (60 secondes). Le vérificateur peut enregistrer une décision conforme ou demander une reprise motivée.
+La PR #22 a intégré `/verification`, réservée au rôle `VERIFICATEUR_CLOTURE`. L'espace présente une file paginée des derniers comptes rendus soumis, permet d'examiner le compte rendu, les photos citoyennes des signalements rattachés au dossier et les preuves terrain classées avant/après. Les photos privées sont ouvertes au moyen d'URLs signées générées à la demande (60 secondes). La validation conforme est bloquée côté interface et API lorsque les preuves terrain avant/après manquent ; le vérificateur peut demander une reprise motivée.
 
 L'interface masque les commandes de décision et de consultation des preuves lorsque le vérificateur est l'auteur de l'intervention. L'API vérifie indépendamment la séparation des tâches, la fraîcheur de la soumission et l'état du dossier.
 
