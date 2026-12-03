@@ -27,7 +27,7 @@ const pendingInterventionSelect = {
   renseignePar: true,
   photos: {
     orderBy: [{ dateAjout: 'asc' as const }, { idPhotoIntervention: 'asc' as const }],
-    select: { idPhotoIntervention: true, description: true, dateAjout: true },
+    select: { idPhotoIntervention: true, contextePhoto: true, description: true, dateAjout: true },
   },
   affectation: {
     select: {
