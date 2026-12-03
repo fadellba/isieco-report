@@ -168,7 +168,20 @@ export default function NewCitizenReportScreen() {
               persistMobileDraftPhoto(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE, photos.length + index, photo),
             ))
           : selected;
-        setPhotos((current) => [...current, ...stored].slice(0, 3));
+        const nextPhotos = [...photos, ...stored].slice(0, 3);
+        setPhotos(nextPhotos);
+        if (profile?.utilisateurId) {
+          await saveMobileDraft<CitizenReportDraft>(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE, {
+            photos: nextPhotos,
+            description,
+            selectedWasteTypeIds,
+            locationDescription,
+            latitude,
+            longitude,
+            precision,
+            idempotency: idempotencyRef.current,
+          });
+        }
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible de sélectionner les photos.');
@@ -191,7 +204,20 @@ export default function NewCitizenReportScreen() {
         const stored = profile?.utilisateurId
           ? await persistMobileDraftPhoto(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE, photos.length, captured)
           : captured;
-        setPhotos((current) => [...current, stored].slice(0, 3));
+        const nextPhotos = [...photos, stored].slice(0, 3);
+        setPhotos(nextPhotos);
+        if (profile?.utilisateurId) {
+          await saveMobileDraft<CitizenReportDraft>(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE, {
+            photos: nextPhotos,
+            description,
+            selectedWasteTypeIds,
+            locationDescription,
+            latitude,
+            longitude,
+            precision,
+            idempotency: idempotencyRef.current,
+          });
+        }
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible de prendre la photo.');
@@ -471,7 +497,7 @@ export default function NewCitizenReportScreen() {
           <View className="mt-3.5 flex-row gap-2.5">
             <TouchableOpacity
               onPress={() => void takePhoto()}
-              disabled={mediaBusy || busy || photos.length >= 3}
+              disabled={mediaBusy || busy || !draftReady || photos.length >= 3}
               className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl bg-brand-forest py-3.5 disabled:opacity-50"
             >
               <AppIcon name="camera" size={16} color="#FFFFFF" />
@@ -479,7 +505,7 @@ export default function NewCitizenReportScreen() {
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => void chooseGallery()}
-              disabled={mediaBusy || busy || photos.length >= 3}
+              disabled={mediaBusy || busy || !draftReady || photos.length >= 3}
               className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-line-strong bg-white py-3.5 disabled:opacity-50"
             >
               <AppIcon name="gallery" size={16} color={COLORS.ink900} />
