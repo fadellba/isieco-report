@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { ApiRequestError } from '@isieco/api-client';
 import {
@@ -21,6 +21,7 @@ import {
   createReportIdempotencyKey,
   listAvailableWasteTypes,
   submitReportWithPhoto,
+  reverseGeocodeLocation,
   uploadReportPhoto,
   type CreateReportPayload,
   type WasteTypeOption,
@@ -54,9 +55,12 @@ export default function NewCitizenReportScreen() {
   const [precision, setPrecision] = useState('');
   const [mediaBusy, setMediaBusy] = useState(false);
   const [gettingLocation, setGettingLocation] = useState(false);
+  const [resolvingLocality, setResolvingLocality] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const idempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const localityLookupVersionRef = useRef(0);
+  const locationEditedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -117,32 +121,67 @@ export default function NewCitizenReportScreen() {
     }
   }
 
-  async function refreshLocation() {
-    tapHaptic();
-    setGettingLocation(true);
-    setError(null);
-    try {
-      const coordinates = await requestCurrentForegroundCoordinates();
-      setLatitude(coordinates.latitude.toFixed(6));
-      setLongitude(coordinates.longitude.toFixed(6));
-      setPrecision(
-        coordinates.precisionLocalisation === undefined
-          ? ''
-          : String(coordinates.precisionLocalisation),
-      );
-    } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : 'Position GPS indisponible pour le moment.',
-      );
-    } finally {
-      setGettingLocation(false);
-    }
-  }
+  const lookupLocality = useCallback(
+    async (latitudeValue: number, longitudeValue: number) => {
+      const requestVersion = ++localityLookupVersionRef.current;
+      setResolvingLocality(true);
+      try {
+        const result = await reverseGeocodeLocation(latitudeValue, longitudeValue);
+        if (
+          requestVersion === localityLookupVersionRef.current &&
+          !locationEditedRef.current &&
+          result.label
+        ) {
+          setLocationDescription(result.label);
+        }
+      } catch {
+        // The citizen can still enter a street, neighbourhood or landmark manually.
+      } finally {
+        if (requestVersion === localityLookupVersionRef.current) {
+          setResolvingLocality(false);
+        }
+      }
+    },
+    [],
+  );
+
+  const refreshLocation = useCallback(
+    async (silent = false) => {
+      if (!silent) tapHaptic();
+      setGettingLocation(true);
+      setError(null);
+      locationEditedRef.current = false;
+      try {
+        const coordinates = await requestCurrentForegroundCoordinates();
+        setLatitude(coordinates.latitude.toFixed(6));
+        setLongitude(coordinates.longitude.toFixed(6));
+        setPrecision(
+          coordinates.precisionLocalisation === undefined
+            ? ''
+            : String(coordinates.precisionLocalisation),
+        );
+        await lookupLocality(coordinates.latitude, coordinates.longitude);
+      } catch (reason) {
+        setError(
+          reason instanceof Error ? reason.message : 'Position GPS indisponible pour le moment.',
+        );
+      } finally {
+        setGettingLocation(false);
+      }
+    },
+    [lookupLocality],
+  );
+
+  useEffect(() => {
+    void refreshLocation(true);
+  }, [refreshLocation]);
 
   function handlePickFromMap(coords: MapCoordinates) {
+    locationEditedRef.current = false;
     setLatitude(coords.latitude.toFixed(6));
     setLongitude(coords.longitude.toFixed(6));
     setPrecision('');
+    void lookupLocality(coords.latitude, coords.longitude);
   }
 
   async function handleSubmit() {
@@ -154,6 +193,7 @@ export default function NewCitizenReportScreen() {
     }
 
     try {
+      setBusy(true);
       const lat = parseOptionalCoordinate(latitude, -90, 90);
       const lon = parseOptionalCoordinate(longitude, -180, 180);
       const precisionNumber = precision.trim()
@@ -172,14 +212,21 @@ export default function NewCitizenReportScreen() {
         throw new Error('La précision GPS doit être un nombre positif.');
       }
 
+      let localityLabel = locationDescription.trim();
+      if (!localityLabel && lat !== undefined && lon !== undefined) {
+        try {
+          localityLabel = (await reverseGeocodeLocation(lat, lon)).label?.trim() ?? '';
+        } catch {
+          // Keep manual address entry available if reverse geocoding is unavailable.
+        }
+      }
+
       const payload: CreateReportPayload = {
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(selectedWasteTypeIds.length
           ? { contenus: selectedWasteTypeIds.map((idTypeDechet) => ({ idTypeDechet })) }
           : {}),
-        ...(locationDescription.trim()
-          ? { descriptionLocalisation: locationDescription.trim() }
-          : {}),
+        ...(localityLabel ? { descriptionLocalisation: localityLabel } : {}),
         ...(lat !== undefined && lon !== undefined
           ? {
               latitude: lat,
@@ -194,7 +241,6 @@ export default function NewCitizenReportScreen() {
         idempotencyRef.current = { fingerprint, key: createReportIdempotencyKey() };
       }
 
-      setBusy(true);
       const idempotencyKey = idempotencyRef.current.key;
       const primaryPhoto = photos[0];
       if (!primaryPhoto) throw new Error('La photo principale est absente.');
@@ -440,13 +486,24 @@ export default function NewCitizenReportScreen() {
             <View className="mt-3 flex-row items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5">
               <View className="flex-row items-center gap-2 flex-1">
                 <AppIcon name="pin" size={15} color="#047857" />
-                <Text className="text-xs font-bold text-emerald-950">
-                  {pickedCoords.latitude.toFixed(5)}, {pickedCoords.longitude.toFixed(5)}
-                  {precision ? ` (±${Math.round(Number(precision))} m)` : ''}
-                </Text>
+                <View className="flex-1">
+                  <Text className="text-xs font-bold text-emerald-950">
+                    {locationDescription ||
+                      (resolvingLocality ? 'Recherche de la rue ou du quartier…' : 'Position GPS enregistrée')}
+                  </Text>
+                  {precision ? (
+                    <Text className="mt-0.5 text-[10px] text-emerald-800">
+                      Précision estimée : ±{Math.round(Number(precision))} m
+                    </Text>
+                  ) : null}
+                </View>
               </View>
               <Pressable
                 onPress={() => {
+                  localityLookupVersionRef.current += 1;
+                  locationEditedRef.current = false;
+                  setResolvingLocality(false);
+                  setLocationDescription('');
                   setLatitude('');
                   setLongitude('');
                   setPrecision('');
@@ -459,9 +516,12 @@ export default function NewCitizenReportScreen() {
 
           <TextInput
             value={locationDescription}
-            onChangeText={setLocationDescription}
+            onChangeText={(value) => {
+              locationEditedRef.current = true;
+              setLocationDescription(value);
+            }}
             maxLength={1000}
-            placeholder="Quartier, rue ou repère visuel (facultatif)…"
+            placeholder="Rue, quartier, ville ou repère visuel…"
             placeholderTextColor={COLORS.ink400}
             className="mt-3 rounded-xl border border-line-strong bg-surface-base px-4 py-3 text-sm text-ink-900"
           />

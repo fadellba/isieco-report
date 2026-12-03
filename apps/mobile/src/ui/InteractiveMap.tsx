@@ -122,28 +122,11 @@ function buildMapHtml(initialCenter: MapCoordinates, initialZoom: number) {
 
       map.attributionControl.setPrefix(false);
 
-      var voyagerLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        subdomains: 'abcd',
-        maxZoom: 19,
-        attribution: '© OpenStreetMap · CARTO'
-      });
-
       var osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '© OpenStreetMap'
+        attribution: '© OpenStreetMap contributors'
       });
-
-      var fallbackTriggered = false;
-      var tileErrors = 0;
-      voyagerLayer.on('tileerror', function () {
-        tileErrors += 1;
-        if (!fallbackTriggered && tileErrors >= 3) {
-          fallbackTriggered = true;
-          map.removeLayer(voyagerLayer);
-          osmLayer.addTo(map);
-        }
-      });
-      voyagerLayer.addTo(map);
+      osmLayer.addTo(map);
 
       var markersLayer = L.layerGroup().addTo(map);
       var userLayer = L.layerGroup().addTo(map);
@@ -409,6 +392,7 @@ export function InteractiveMap({
         nestedScrollEnabled
         overScrollMode="never"
         bounces={false}
+        userAgent="ISIEcoReport/0.1.0 (+https://github.com/fadellba/isieco-report)"
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
         style={{ flex: 1, backgroundColor: '#E7EEE9' }}

@@ -52,7 +52,7 @@ test('bundled Leaflet offline assets exclude unescaped script tags and relative 
   );
 });
 
-test('InteractiveMap bundles local Leaflet assets with tile fallback instead of external CDNs', () => {
+test('InteractiveMap bundles local Leaflet assets and uses OSM tiles without a CARTO key', () => {
   const mapComponent = fs.readFileSync(
     path.join(mobileRoot, 'src', 'ui', 'InteractiveMap.tsx'),
     'utf8',
@@ -62,8 +62,9 @@ test('InteractiveMap bundles local Leaflet assets with tile fallback instead of 
     mapComponent,
     /import \{ LEAFLET_CSS, LEAFLET_JS \} from '\.\.\/features\/map\/leaflet-assets';/,
   );
-  assert.ok(mapComponent.includes('basemaps.cartocdn.com/rastertiles/voyager'));
-  assert.ok(mapComponent.includes('tile.openstreetmap.org'));
+  assert.ok(mapComponent.includes("L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png'"));
+  assert.equal(mapComponent.includes('basemaps.cartocdn.com'), false);
+  assert.ok(mapComponent.includes('ISIEcoReport/0.1.0'));
   assert.equal(
     /<script\s+src=/i.test(mapComponent),
     false,
@@ -79,6 +80,9 @@ test('InteractiveMap bundles local Leaflet assets with tile fallback instead of 
 test('Expo app configuration and generated brand PNG assets match production dimensions', () => {
   const appConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, 'app.json'), 'utf8'));
 
+  assert.equal(appConfig.expo.name, 'ISIECO');
+  assert.equal(appConfig.expo.splash.image, './assets/splash.png');
+  assert.equal(appConfig.expo.splash.imageWidth, 320);
   assert.equal(appConfig.expo.splash.backgroundColor, '#0A2E23');
   assert.equal(appConfig.expo.android.adaptiveIcon.backgroundColor, '#0A2E23');
   assert.ok(appConfig.expo.plugins.includes('expo-font'));

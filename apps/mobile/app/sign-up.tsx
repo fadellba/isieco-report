@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useRouter } from 'expo-router';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { supabase } from '../src/lib/supabase';
+import { useMobileAuth } from '../src/features/auth/mobile-auth-context';
 import { AuthScreenFrame } from '../src/ui/AuthScreenFrame';
 import { FeedbackBanner } from '../src/ui/FeedbackBanner';
 import { AppIcon } from '../src/ui/Icon';
@@ -11,6 +12,12 @@ import { COLORS } from '../src/ui/theme';
 
 export default function SignUpScreen() {
   const router = useRouter();
+  const {
+    profile,
+    loading: profileLoading,
+    error: profileError,
+    refreshProfile,
+  } = useMobileAuth();
   const [nom, setNom] = useState('');
   const [prenom, setPrenom] = useState('');
   const [email, setEmail] = useState('');
@@ -19,6 +26,17 @@ export default function SignUpScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [accountCreated, setAccountCreated] = useState(false);
+
+  useEffect(() => {
+    if (!accountCreated || profileLoading || !profile) return;
+    const hasCitizenRole = profile.roles.some((role) => role.code === 'CITOYEN');
+    if (hasCitizenRole) {
+      router.replace('/');
+    } else {
+      setError("Le compte est créé, mais le profil citoyen n'a pas encore été activé.");
+    }
+  }, [accountCreated, profile, profileLoading, router]);
 
   async function handleSubmit() {
     if (
@@ -62,7 +80,8 @@ export default function SignUpScreen() {
         return;
       }
       if (data.session) {
-        router.replace('/');
+        setAccountCreated(true);
+        setMessage('Votre compte est créé. Préparation de votre espace citoyen…');
         return;
       }
       setMessage('Votre compte a été créé. Consultez vos e-mails pour confirmer votre adresse.');
@@ -75,6 +94,7 @@ export default function SignUpScreen() {
 
   const canSubmit =
     !busy &&
+    !accountCreated &&
     nom.trim().length >= 2 &&
     prenom.trim().length >= 2 &&
     Boolean(email.trim()) &&
@@ -172,6 +192,25 @@ export default function SignUpScreen() {
         </View>
       ) : null}
 
+      {accountCreated && profileError ? (
+        <View className="mt-4">
+          <FeedbackBanner
+            tone="error"
+            title="Activation du profil incomplète"
+            message={profileError}
+          />
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void refreshProfile()}
+            className="mt-3 min-h-[44px] items-center justify-center rounded-xl border border-line-strong bg-white px-4"
+          >
+            <Text className="text-xs font-extrabold text-brand-forest">
+              Réessayer la vérification
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <Pressable disabled={!canSubmit} onPress={() => void handleSubmit()} className="mt-6">
         <LinearGradient
           colors={['#115E46', '#0A2E23']}
@@ -187,12 +226,16 @@ export default function SignUpScreen() {
             opacity: !canSubmit ? 0.5 : 1,
           }}
         >
-          {busy ? (
+          {busy || (accountCreated && profileLoading) ? (
             <ActivityIndicator color="#FFFFFF" size="small" />
           ) : (
             <>
-              <Text className="text-sm font-extrabold text-white">Créer mon compte</Text>
-              <AppIcon name="arrowRight" size={16} color="#6EE7B7" strokeWidth={2.4} />
+              <Text className="text-sm font-extrabold text-white">
+                {accountCreated ? 'Activation en cours…' : 'Créer mon compte'}
+              </Text>
+              {!accountCreated ? (
+                <AppIcon name="arrowRight" size={16} color="#6EE7B7" strokeWidth={2.4} />
+              ) : null}
             </>
           )}
         </LinearGradient>
