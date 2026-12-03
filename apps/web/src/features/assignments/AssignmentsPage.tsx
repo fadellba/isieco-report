@@ -1,8 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api';
+import { useAuth } from '../../app/auth-context';
+import { readPersistentDraft, savePersistentDraft } from '../../app/draft-storage';
 import { FeedbackBanner, StatusBadge, type StatusTone } from '../../components/StatusBadge';
 import { ManagementTable } from '../../components/ManagementTable';
+
+interface AssignmentDraft {
+  selectedContentKey: string;
+  selectedTeamId: string;
+  createKey: string;
+  createReason: string;
+  createObservation: string;
+  reassignOpen: Record<string, boolean>;
+  reassignTeam: Record<string, string>;
+  reassignReason: Record<string, string>;
+  reassignKeys: Record<string, string>;
+  page: number;
+  etatAffectation: string;
+  decisionEquipe: string;
+  search: string;
+}
 
 interface Team {
   idEquipe: string;
@@ -97,6 +115,8 @@ function stateLabel(value: string): string {
 
 export function AssignmentsPage() {
   const [searchParams] = useSearchParams();
+  const { profile } = useAuth();
+  const [draftHydrated, setDraftHydrated] = useState(false);
   const dossierFilter = searchParams.get('idDossier')?.trim() ?? '';
   const [result, setResult] = useState<Page<Assignment> | null>(null);
   const [pendingContents, setPendingContents] = useState<PendingContent[]>([]);
@@ -119,6 +139,56 @@ export function AssignmentsPage() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!profile?.utilisateurId) return;
+    const saved = readPersistentDraft<AssignmentDraft>(
+      profile.utilisateurId,
+      'assignments:' + (dossierFilter || 'all'),
+    );
+    if (saved) {
+      setSelectedContentKey(saved.selectedContentKey);
+      setSelectedTeamId(saved.selectedTeamId);
+      setCreateKey(saved.createKey);
+      setCreateReason(saved.createReason);
+      setCreateObservation(saved.createObservation);
+      setReassignOpen(saved.reassignOpen);
+      setReassignTeam(saved.reassignTeam);
+      setReassignReason(saved.reassignReason);
+      setReassignKeys(saved.reassignKeys);
+      setPage(saved.page);
+      setEtatAffectation(saved.etatAffectation);
+      setDecisionEquipe(saved.decisionEquipe);
+      setSearch(saved.search);
+    }
+    setDraftHydrated(true);
+  }, [profile?.utilisateurId, dossierFilter]);
+
+  useEffect(() => {
+    if (!profile?.utilisateurId || !draftHydrated) return;
+    const timer = window.setTimeout(() => {
+      savePersistentDraft<AssignmentDraft>(
+        profile.utilisateurId,
+        'assignments:' + (dossierFilter || 'all'),
+        {
+          selectedContentKey,
+          selectedTeamId,
+          createKey,
+          createReason,
+          createObservation,
+          reassignOpen,
+          reassignTeam,
+          reassignReason,
+          reassignKeys,
+          page,
+          etatAffectation,
+          decisionEquipe,
+          search,
+        },
+      );
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [profile?.utilisateurId, draftHydrated, dossierFilter, selectedContentKey, selectedTeamId, createKey, createReason, createObservation, reassignOpen, reassignTeam, reassignReason, reassignKeys, page, etatAffectation, decisionEquipe, search]);
 
   const selectedContent = useMemo(
     () => pendingContents.find((item) => item.idContenuDossier === selectedContentKey) ?? null,
