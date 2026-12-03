@@ -36,7 +36,8 @@ jobs:
         (
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.head.ref == 'feat/isieco-ux-ui-foundation'
+          (github.event.pull_request.head.ref == 'feat/isieco-ux-ui-foundation' ||
+           github.event.pull_request.head.ref == 'fix/android-local-eas-build')
         ) ||
         (
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
@@ -79,6 +80,32 @@ jobs:
             echo "available=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Set up JDK 17 for Expo SDK 57
+        if: steps.expo-auth.outputs.available == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK tools
+        if: steps.expo-auth.outputs.available == 'true'
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 and NDK 27.1
+        if: steps.expo-auth.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.1.12297006" \
+            "cmake;3.22.1"
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -d "$ANDROID_HOME/ndk/27.1.12297006"
+          java --version
+          echo "Android SDK 36, Build Tools 36.0.0, NDK 27.1.12297006 and CMake 3.22.1 are ready."
+
       - name: Install pinned EAS CLI
         if: steps.expo-auth.outputs.available == 'true'
         run: npm install --global eas-cli@27.10.0
@@ -90,12 +117,39 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Build preview APK (no store submission)
+      - name: Build preview APK locally (no EAS cloud build)
         if: steps.expo-auth.outputs.available == 'true'
         working-directory: apps/mobile
-        run: eas build --profile preview-apk --platform android --non-interactive --wait
+        run: |
+          mkdir -p dist
+          eas build \
+            --profile preview-apk \
+            --platform android \
+            --local \
+            --non-interactive \
+            --output ./dist/isieco-preview.apk
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Validate generated APK
+        if: steps.expo-auth.outputs.available == 'true'
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          test -s dist/isieco-preview.apk
+          file dist/isieco-preview.apk
+          unzip -t dist/isieco-preview.apk >/dev/null
+          sha256sum dist/isieco-preview.apk
+
+      - name: Upload preview APK artifact
+        if: steps.expo-auth.outputs.available == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: isieco-preview-apk
+          path: apps/mobile/dist/isieco-preview.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
       - name: Explain skipped native build
         if: steps.expo-auth.outputs.available != 'true'
