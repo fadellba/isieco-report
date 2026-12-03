@@ -332,8 +332,10 @@ export default function AgentMissionDetailScreen() {
       !profile?.utilisateurId ||
       !assignment ||
       !draftReady ||
-      intervention?.statutIntervention !== 'EN_COURS' ||
-      !author
+      !(
+        (intervention?.statutIntervention === 'EN_COURS' && author) ||
+        (assignment.decisionEquipe === 'EN_ATTENTE' && isTeamLeader)
+      )
     ) return;
     const timer = setTimeout(() => {
       void saveMobileDraft<AgentMissionDraft>(
@@ -351,7 +353,7 @@ export default function AgentMissionDetailScreen() {
       );
     }, 300);
     return () => clearTimeout(timer);
-  }, [profile?.utilisateurId, assignment, draftReady, intervention?.statutIntervention, author, id, refusalReason, result, report, exceptionReason, proof, proofContext, proofDescription]);
+  }, [profile?.utilisateurId, assignment, draftReady, intervention?.statutIntervention, author, isTeamLeader, id, refusalReason, result, report, exceptionReason, proof, proofContext, proofDescription]);
 
   async function respond(decision: 'ACCEPTEE' | 'REFUSEE') {
     if (!assignment) return;
@@ -440,6 +442,17 @@ export default function AgentMissionDetailScreen() {
           : selected;
         if (proof) await deleteMobileDraftPhoto(proof.uri);
         setProof(stored);
+        if (profile?.utilisateurId) {
+          await saveMobileDraft<AgentMissionDraft>(profile.utilisateurId, 'agent-mission:' + id, {
+            refusalReason,
+            result,
+            report,
+            exceptionReason,
+            proof: stored,
+            proofContext,
+            proofDescription,
+          });
+        }
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible de charger la photo.');
