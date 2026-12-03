@@ -46,7 +46,9 @@ export function RoleDashboard() {
             action: 'Ouvrir la file de qualification',
             metrics: [{ label: 'Signalements dans la file', value: total }],
           });
-        })().catch(() => undefined));
+        })().catch(() => {
+          results.push({ code: 'AGENT_QUALIFICATION', title: 'Qualification des signalements', description: 'Examinez les nouveaux signalements, vérifiez les informations et traitez les demandes de complément.', href: '/qualification', action: 'Ouvrir la file de qualification', metrics: [{ label: 'Indicateur indisponible', value: -1 }] });
+        }));
       }
 
       if (roles.has('RESPONSABLE_TRAITEMENT')) {
@@ -66,7 +68,9 @@ export function RoleDashboard() {
               { label: 'Signalements à traiter', value: qualified },
             ],
           });
-        })().catch(() => undefined));
+        })().catch(() => {
+          results.push({ code: 'RESPONSABLE_TRAITEMENT', title: 'Traitement des dossiers', description: 'Suivez les dossiers ouverts et préparez les dossiers à partir des signalements qualifiés.', href: '/dossiers', action: 'Ouvrir les dossiers', metrics: [{ label: 'Indicateurs temporairement indisponibles', value: -1 }] });
+        }));
       }
 
       if (roles.has('RESPONSABLE_AFFECTATION')) {
@@ -86,7 +90,9 @@ export function RoleDashboard() {
               { label: 'Contenus à affecter', value: pending },
             ],
           });
-        })().catch(() => undefined));
+        })().catch(() => {
+          results.push({ code: 'RESPONSABLE_AFFECTATION', title: 'Affectation des équipes', description: 'Repérez les contenus sans équipe affectée et suivez les affectations existantes.', href: '/affectations', action: 'Gérer les affectations', metrics: [{ label: 'Indicateurs temporairement indisponibles', value: -1 }] });
+        }));
       }
 
       if (roles.has('AGENT_TERRAIN')) {
@@ -95,12 +101,14 @@ export function RoleDashboard() {
           results.push({
             code: 'AGENT_TERRAIN',
             title: 'Missions de terrain',
-            description: 'Retrouve les missions de tes équipes, documente les interventions et transmets les preuves.',
+            description: 'Consultez les missions de vos équipes, documentez les interventions et transmettez les preuves.',
             href: '/interventions',
             action: 'Consulter les missions',
             metrics: [{ label: 'Équipes actives', value: Array.isArray(teams) ? teams.length : 0 }],
           });
-        })().catch(() => undefined));
+        })().catch(() => {
+          results.push({ code: 'AGENT_TERRAIN', title: 'Missions de terrain', description: 'Consultez les missions de vos équipes, documentez les interventions et transmettez les preuves.', href: '/interventions', action: 'Consulter les missions', metrics: [{ label: 'Équipes actives : données indisponibles', value: -1 }] });
+        }));
       }
 
       if (roles.has('VERIFICATEUR_CLOTURE')) {
@@ -114,7 +122,9 @@ export function RoleDashboard() {
             action: 'Ouvrir la file de vérification',
             metrics: [{ label: 'Comptes rendus en attente', value: total }],
           });
-        })().catch(() => undefined));
+        })().catch(() => {
+          results.push({ code: 'VERIFICATEUR_CLOTURE', title: 'Vérification des interventions', description: 'Contrôlez les comptes rendus et les preuves avant de valider ou demander une reprise.', href: '/verification', action: 'Ouvrir la file de vérification', metrics: [{ label: 'File temporairement indisponible', value: -1 }] });
+        }));
       }
 
       if (roles.has('GESTIONNAIRE_REFERENTIEL')) {
@@ -134,7 +144,9 @@ export function RoleDashboard() {
               { label: 'Équipes référencées', value: Array.isArray(teams) ? teams.length : 0 },
             ],
           });
-        })().catch(() => undefined));
+        })().catch(() => {
+          results.push({ code: 'GESTIONNAIRE_REFERENTIEL', title: 'Gestion des référentiels', description: 'Gérez les types de déchets, les équipes et leurs compétences. Aucune carte opérationnelle n’est nécessaire ici.', href: '/referentiels', action: 'Gérer les référentiels', metrics: [{ label: 'Référentiels temporairement indisponibles', value: -1 }] });
+        }));
       }
 
       await Promise.all(jobs);
@@ -184,7 +196,7 @@ export function RoleDashboard() {
               <div className="mt-4 grid grid-cols-2 gap-2">
                 {panel.metrics.map((metric) => (
                   <div key={metric.label} className="rounded-lg bg-slate-50 px-3 py-3">
-                    <p className="text-xl font-extrabold text-slate-900">{number.format(metric.value)}</p>
+                    <p className="text-xl font-extrabold text-slate-900">{metric.value < 0 ? '—' : number.format(metric.value)}</p>
                     <p className="mt-1 text-[11px] font-medium text-slate-500">{metric.label}</p>
                   </div>
                 ))}
