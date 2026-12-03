@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
@@ -34,6 +35,13 @@ import {
 } from '../../../src/features/interventions/agent-api';
 import { dateLabel } from '../../../src/features/reports/report-format';
 import {
+  clearMobileDraft,
+  deleteMobileDraftPhoto,
+  loadMobileDraft,
+  persistMobileDraftPhoto,
+  saveMobileDraft,
+} from '../../../src/features/drafts/mobile-draft-storage';
+import {
   captureMobilePhoto,
   pickMobilePhotos,
   type PreparedMobilePhoto,
@@ -47,6 +55,16 @@ import { successHaptic, tapHaptic } from '../../../src/ui/haptics';
 import { CARD_SHADOW, COLORS, FONTS } from '../../../src/ui/theme';
 
 type LoadedInterventionPhoto = TeamInterventionPhoto & { signedUrl: string };
+
+interface AgentMissionDraft {
+  refusalReason: string;
+  result: 'TERMINEE' | 'PARTIELLE' | 'IMPOSSIBLE';
+  report: string;
+  exceptionReason: string;
+  proof: PreparedMobilePhoto | null;
+  proofContext: 'AVANT_INTERVENTION' | 'APRES_INTERVENTION';
+  proofDescription: string;
+}
 
 function estimateLabel(value: string | null, unit: string | null = null): string {
   if (value === null) return 'Non renseignée';
@@ -160,6 +178,8 @@ export default function AgentMissionDetailScreen() {
   const teamId = Array.isArray(params.teamId) ? params.teamId[0] : params.teamId;
 
   const [profile, setProfile] = useState<MobileAgentProfile | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const draftRestoredRef = useRef<string | null>(null);
   const [teams, setTeams] = useState<AgentTeam[]>([]);
   const [assignment, setAssignment] = useState<TeamAssignment | null>(null);
   const [brief, setBrief] = useState<AssignmentBrief | null>(null);
@@ -228,6 +248,29 @@ export default function AgentMissionDetailScreen() {
       setTeams(memberships);
       setAssignment(selected);
 
+      const draftScope = 'agent-mission:' + id;
+      const restoreKey = agent.utilisateurId + ':' + draftScope;
+      if (draftRestoredRef.current !== restoreKey) {
+        setDraftReady(false);
+        const savedDraft = await loadMobileDraft<AgentMissionDraft>(agent.utilisateurId, draftScope);
+        if (savedDraft) {
+          setRefusalReason(savedDraft.refusalReason ?? '');
+          setResult(savedDraft.result ?? 'TERMINEE');
+          setReport(savedDraft.report ?? '');
+          setExceptionReason(savedDraft.exceptionReason ?? '');
+          setProofContext(savedDraft.proofContext ?? 'AVANT_INTERVENTION');
+          setProofDescription(savedDraft.proofDescription ?? '');
+          if (savedDraft.proof?.uri) {
+            const proofInfo = await FileSystem.getInfoAsync(savedDraft.proof.uri).catch(() => ({ exists: false }));
+            setProof(proofInfo.exists ? savedDraft.proof : null);
+          } else {
+            setProof(null);
+          }
+        }
+        draftRestoredRef.current = restoreKey;
+        setDraftReady(true);
+      }
+
       try {
         const details = await getAgentAssignmentBrief(id);
         setBrief(details);
@@ -283,6 +326,34 @@ export default function AgentMissionDetailScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (
+      !profile?.utilisateurId ||
+      !assignment ||
+      !draftReady ||
+      !(
+        (intervention?.statutIntervention === 'EN_COURS' && author) ||
+        (assignment.decisionEquipe === 'EN_ATTENTE' && isTeamLeader)
+      )
+    ) return;
+    const timer = setTimeout(() => {
+      void saveMobileDraft<AgentMissionDraft>(
+        profile.utilisateurId,
+        'agent-mission:' + id,
+        {
+          refusalReason,
+          result,
+          report,
+          exceptionReason,
+          proof,
+          proofContext,
+          proofDescription,
+        },
+      );
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [profile?.utilisateurId, assignment, draftReady, intervention?.statutIntervention, author, isTeamLeader, id, refusalReason, result, report, exceptionReason, proof, proofContext, proofDescription]);
 
   async function respond(decision: 'ACCEPTEE' | 'REFUSEE') {
     if (!assignment) return;
@@ -344,9 +415,12 @@ export default function AgentMissionDetailScreen() {
       await startIntervention(assignment.idAffectation);
       successHaptic();
       setNotice('Intervention démarrée. Documentez les opérations sur le terrain.');
+      await clearMobileDraft(profile?.utilisateurId, 'agent-mission:' + id);
+      draftRestoredRef.current = null;
       setProof(null);
       setReport('');
       setExceptionReason('');
+      setProofDescription('');
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible de démarrer l’intervention.');
@@ -362,7 +436,24 @@ export default function AgentMissionDetailScreen() {
     try {
       const selected =
         source === 'camera' ? await captureMobilePhoto() : ((await pickMobilePhotos(1))[0] ?? null);
-      if (selected) setProof(selected);
+      if (selected) {
+        const stored = profile?.utilisateurId
+          ? await persistMobileDraftPhoto(profile.utilisateurId, 'agent-mission:' + id, 0, selected)
+          : selected;
+        if (proof) await deleteMobileDraftPhoto(proof.uri);
+        setProof(stored);
+        if (profile?.utilisateurId) {
+          await saveMobileDraft<AgentMissionDraft>(profile.utilisateurId, 'agent-mission:' + id, {
+            refusalReason,
+            result,
+            report,
+            exceptionReason,
+            proof: stored,
+            proofContext,
+            proofDescription,
+          });
+        }
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible de charger la photo.');
     } finally {
@@ -387,6 +478,7 @@ export default function AgentMissionDetailScreen() {
         proofDescription.trim() || undefined,
       );
       successHaptic();
+      await deleteMobileDraftPhoto(proof.uri);
       setProof(null);
       setProofContext(context === 'AVANT_INTERVENTION' ? 'APRES_INTERVENTION' : 'AVANT_INTERVENTION');
       setProofDescription('');
@@ -446,8 +538,13 @@ export default function AgentMissionDetailScreen() {
       });
       successHaptic();
       setNotice('Compte rendu transmis. En attente de validation indépendante.');
+      await clearMobileDraft(profile?.utilisateurId, 'agent-mission:' + id);
+      draftRestoredRef.current = null;
+      setDraftReady(false);
+      setProof(null);
       setReport('');
       setExceptionReason('');
+      setProofDescription('');
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Erreur lors de la transmission.');

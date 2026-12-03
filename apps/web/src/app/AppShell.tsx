@@ -28,7 +28,7 @@ export function AppShell() {
   const fullName = profile?.prenom
     ? `${profile.prenom} ${profile.nom}`
     : (profile?.nom ?? 'Utilisateur');
-  const primaryRole = activeRoles[0]?.libelle ?? 'Opérateur';
+  const primaryRole = activeRoles.find((role) => role.code === 'ADMINISTRATEUR_COMPTES')?.libelle ?? activeRoles[0]?.libelle ?? 'Opérateur';
 
   async function handleSignOut() {
     try {

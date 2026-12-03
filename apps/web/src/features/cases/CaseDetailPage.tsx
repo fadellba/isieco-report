@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
+import { useAuth } from '../../app/auth-context';
+import { readPersistentDraft, savePersistentDraft } from '../../app/draft-storage';
 import { FeedbackBanner, StatusBadge, type StatusTone } from '../../components/StatusBadge';
 import { LocationDisplay } from '../../components/LocationDisplay';
 
@@ -62,6 +64,16 @@ function statusTone(status: string): StatusTone {
 function stateLabel(value: string) {
   return value.replaceAll('_', ' ').toLowerCase();
 }
+interface CaseDetailDraft {
+  selectedReport: string;
+  associationMotif: string;
+  priority: string;
+  latitude: string;
+  longitude: string;
+  precision: string;
+  locationDescription: string;
+}
+
 function personName(report: Pick<Signalement, 'utilisateur'> | AvailableReport) {
   return report.utilisateur.prenom
     ? report.utilisateur.prenom + ' ' + report.utilisateur.nom
@@ -70,6 +82,7 @@ function personName(report: Pick<Signalement, 'utilisateur'> | AvailableReport) 
 
 export function CaseDetailPage() {
   const { idDossier } = useParams();
+  const { profile } = useAuth();
   const [item, setItem] = useState<CaseDetail | null>(null);
   const [available, setAvailable] = useState<AvailableReport[]>([]);
   const [selectedReport, setSelectedReport] = useState('');
@@ -99,15 +112,20 @@ export function CaseDetailPage() {
         api.request<{ items: AvailableReport[] }>('/cases/qualified-reports?page=1&pageSize=100'),
       ]);
       setItem(detail);
-      setPriority(detail.priorite);
-      setLatitude(detail.latitude ?? '');
-      setLongitude(detail.longitude ?? '');
-      setPrecision(detail.precisionLocalisation ?? '');
-      setLocationDescription(detail.descriptionLocalisation ?? '');
+      const savedDraft = readPersistentDraft<CaseDetailDraft>(
+        profile?.utilisateurId,
+        'case-detail:' + idDossier,
+      );
+      setPriority(savedDraft?.priority ?? detail.priorite);
+      setLatitude(savedDraft?.latitude ?? detail.latitude ?? '');
+      setLongitude(savedDraft?.longitude ?? detail.longitude ?? '');
+      setPrecision(savedDraft?.precision ?? detail.precisionLocalisation ?? '');
+      setLocationDescription(savedDraft?.locationDescription ?? detail.descriptionLocalisation ?? '');
+      setAssociationMotif(savedDraft?.associationMotif ?? '');
       setAvailable(reports.items);
-      setSelectedReport((current) =>
-        reports.items.some((report) => report.idSignalement === current)
-          ? current
+      setSelectedReport(
+        savedDraft?.selectedReport && reports.items.some((report) => report.idSignalement === savedDraft.selectedReport)
+          ? savedDraft.selectedReport
           : (reports.items[0]?.idSignalement ?? ''),
       );
     } catch (reason) {
@@ -116,11 +134,27 @@ export function CaseDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [idDossier]);
+  }, [idDossier, profile?.utilisateurId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!item || loading || !idDossier || !profile?.utilisateurId) return;
+    const timer = window.setTimeout(() => {
+      savePersistentDraft<CaseDetailDraft>(profile.utilisateurId, 'case-detail:' + idDossier, {
+        selectedReport,
+        associationMotif,
+        priority,
+        latitude,
+        longitude,
+        precision,
+        locationDescription,
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [item, loading, idDossier, profile?.utilisateurId, selectedReport, associationMotif, priority, latitude, longitude, precision, locationDescription]);
 
   async function mutate(success: string, operation: () => Promise<unknown>) {
     if (busy) return;

@@ -51,14 +51,7 @@ export function App() {
             path="statistiques"
             element={
               <ProtectedRoute
-                roles={[
-                  'AGENT_QUALIFICATION',
-                  'RESPONSABLE_TRAITEMENT',
-                  'RESPONSABLE_AFFECTATION',
-                  'VERIFICATEUR_CLOTURE',
-                  'GESTIONNAIRE_REFERENTIEL',
-                  'ADMINISTRATEUR_COMPTES',
-                ]}
+                roles={['ADMINISTRATEUR_COMPTES']}
               >
                 <StatisticsPage />
               </ProtectedRoute>

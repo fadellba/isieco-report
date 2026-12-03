@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
+import { useAuth } from '../../app/auth-context';
+import { readPersistentDraft, savePersistentDraft, clearPersistentDraft } from '../../app/draft-storage';
 import { FeedbackBanner, StatusBadge } from '../../components/StatusBadge';
 import { LocationDisplay } from '../../components/LocationDisplay';
 
@@ -54,6 +56,13 @@ interface ContentForm {
 }
 type QualificationAction = 'accept' | 'supplement' | 'reject';
 
+interface QualificationDraft {
+  contents: ContentForm[];
+  pendingWasteTypeId: string;
+  action: QualificationAction;
+  motif: string;
+}
+
 function dateLabel(value: string | null) {
   if (!value) return 'Non renseignée';
   const date = new Date(value);
@@ -93,6 +102,7 @@ const actions: Array<{ value: QualificationAction; label: string; description: s
 export function QualificationDetailPage() {
   const { idSignalement } = useParams();
   const navigate = useNavigate();
+  const { profile } = useAuth();
   const [report, setReport] = useState<ReportDetail | null>(null);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [contents, setContents] = useState<ContentForm[]>([]);
@@ -119,9 +129,15 @@ export function QualificationDetailPage() {
       ]);
       setReport(data);
       setWasteTypes(catalog);
-      setPendingWasteTypeId('');
+      const savedDraft = readPersistentDraft<QualificationDraft>(
+        profile?.utilisateurId,
+        'qualification:' + idSignalement,
+      );
+      setPendingWasteTypeId(savedDraft?.pendingWasteTypeId ?? '');
+      setAction(savedDraft?.action ?? 'accept');
+      setMotif(savedDraft?.motif ?? '');
       setContents(
-        data.contenus.map((item) => ({
+        savedDraft?.contents ?? data.contenus.map((item) => ({
           idTypeDechet: item.idTypeDechet,
           selected: true,
           quantiteEstimee: item.quantiteEstimee ?? '',
@@ -148,11 +164,24 @@ export function QualificationDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [idSignalement]);
+  }, [idSignalement, profile?.utilisateurId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!report || loading || !idSignalement || !profile?.utilisateurId) return;
+    const timer = window.setTimeout(() => {
+      savePersistentDraft<QualificationDraft>(profile.utilisateurId, 'qualification:' + idSignalement, {
+        contents,
+        pendingWasteTypeId,
+        action,
+        motif,
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [report, loading, idSignalement, profile?.utilisateurId, contents, pendingWasteTypeId, action, motif]);
 
   function patchContent(index: number, patch: Partial<ContentForm>) {
     setContents((items) => items.map((item, i) => (i === index ? { ...item, ...patch } : item)));
@@ -192,6 +221,7 @@ export function QualificationDetailPage() {
           method: 'POST',
           body: JSON.stringify({ motif: motif.trim() }),
         });
+        clearPersistentDraft(profile?.utilisateurId, 'qualification:' + idSignalement);
         navigate('/qualification', {
           replace: true,
           state: {
@@ -231,6 +261,7 @@ export function QualificationDetailPage() {
         method: 'POST',
         body: JSON.stringify({ contenus: payload }),
       });
+      clearPersistentDraft(profile?.utilisateurId, 'qualification:' + idSignalement);
       navigate('/qualification', {
         replace: true,
         state: { notice: 'Le signalement a été qualifié et transmis au traitement.' },
