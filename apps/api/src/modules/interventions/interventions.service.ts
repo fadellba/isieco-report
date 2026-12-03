@@ -318,6 +318,19 @@ export class InterventionsService {
       }
       await this.requireCurrentTeamMembership(tx, actorId, current.affectation.idEquipe);
 
+      const photoContexts = await tx.photoIntervention.findMany({
+        where: { idIntervention },
+        select: { contextePhoto: true },
+      });
+      const hasBeforePhoto = photoContexts.some((photo) => photo.contextePhoto === 'AVANT_INTERVENTION');
+      const hasAfterPhoto = photoContexts.some((photo) => photo.contextePhoto === 'APRES_INTERVENTION');
+      if (!hasBeforePhoto) {
+        throw new ConflictException('Une photo avant intervention est obligatoire avant de transmettre le compte rendu.');
+      }
+      if (result !== 'IMPOSSIBLE' && !hasAfterPhoto) {
+        throw new ConflictException('Une photo après intervention est obligatoire avant de transmettre le compte rendu.');
+      }
+
       const now = new Date();
       const updated = await tx.intervention.updateMany({
         where: { idIntervention, statutIntervention: 'EN_COURS', dateSoumissionCompteRendu: null, dateHeureFin: null },
