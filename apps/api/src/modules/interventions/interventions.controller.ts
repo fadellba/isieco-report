@@ -105,7 +105,7 @@ export class InterventionsController {
       type: 'object',
       properties: {
         file: { type: 'string', format: 'binary' },
-        contextePhoto: { type: 'string', minLength: 3, maxLength: 100 },
+        contextePhoto: { type: 'string', enum: ['AVANT_INTERVENTION', 'APRES_INTERVENTION'] },
         description: { type: 'string', maxLength: 500 },
       },
       required: ['file', 'contextePhoto'],
