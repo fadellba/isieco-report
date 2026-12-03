@@ -157,7 +157,7 @@ export function RoleDashboard() {
     return () => {
       active = false;
     };
-  }, [profile?.utilisateurId]);
+  }, [profile?.utilisateurId, profile?.roles]);
 
   const number = new Intl.NumberFormat('fr-FR');
 
