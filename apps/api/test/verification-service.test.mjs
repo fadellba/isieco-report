@@ -17,6 +17,10 @@ function submittedIntervention(overrides = {}) {
     idAffectation: assignmentId,
     renseignePar: authorId,
     resultatIntervention: 'TERMINEE',
+    photos: [
+      { contextePhoto: 'AVANT_INTERVENTION' },
+      { contextePhoto: 'APRES_INTERVENTION' },
+    ],
     affectation: {
       idAffectation: assignmentId,
       dateFinAffectation: null,
@@ -74,6 +78,63 @@ test('creates Verification against the exact Intervention and closes completed w
   assert.equal(result.verification.etatVerification, 'VALIDEE');
   assert.equal(result.dossierCloture, true);
   assert.equal(calls.audit, 2);
+});
+
+test('refuses conform verification when before/after evidence is missing', async () => {
+  const tx = {
+    intervention: { findFirst: async () => submittedIntervention({ photos: [{ contextePhoto: 'AVANT_INTERVENTION' }] }) },
+    verification: { create: async () => { throw new Error('must not verify without after evidence'); } },
+  };
+  const prisma = {
+    utilisateur: { findUnique: async () => ({ idUtilisateur: verifierId, etatCompte: 'ACTIF' }) },
+    $transaction: async (operation) => operation(tx),
+  };
+  const service = new VerificationService(prisma, {});
+
+  await assert.rejects(
+    service.decide(assignmentId, { resultatVerification: 'CONFORME' }, authId),
+    ConflictException,
+  );
+});
+
+test('issues a citizen photo URL only when the photo belongs to the verified dossier', async () => {
+  const photoId = '99999999-9999-4999-8999-999999999999';
+  let photoQuery = null;
+  let signedPath = null;
+  const prisma = {
+    utilisateur: { findUnique: async () => ({ idUtilisateur: verifierId, etatCompte: 'ACTIF' }) },
+    intervention: {
+      findFirst: async ({ where }) => {
+        assert.equal(where.idAffectation, assignmentId);
+        assert.equal(where.renseignePar.not, verifierId);
+        return { affectation: { contenuDossier: { idDossier: dossierId } } };
+      },
+    },
+    photoSignalement: {
+      findFirst: async ({ where }) => {
+        photoQuery = where;
+        return {
+          referencePhoto: 'reports/' + dossierId + '/' + photoId + '.jpg',
+          dateExpiration: new Date(Date.now() + 60_000),
+          mediaPurgeAt: null,
+        };
+      },
+    },
+  };
+  const service = new VerificationService(prisma, {
+    createSignedUrl: async (path) => {
+      signedPath = path;
+      return { signedUrl: 'https://storage.example/citizen-photo', expiresInSeconds: 60 };
+    },
+  });
+
+  const result = await service.createCitizenPhotoUrl(assignmentId, photoId, authId);
+  assert.deepEqual(photoQuery, {
+    idPhotoSignalement: photoId,
+    signalement: { idDossier: dossierId },
+  });
+  assert.equal(signedPath, 'reports/' + dossierId + '/' + photoId + '.jpg');
+  assert.equal(result.signedUrl, 'https://storage.example/citizen-photo');
 });
 
 test('does not allow an intervention author to verify their own work', async () => {
