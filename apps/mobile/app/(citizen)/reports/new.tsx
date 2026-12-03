@@ -16,6 +16,14 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../../../src/features/auth/mobile-auth-context';
+import {
+  clearMobileDraft,
+  deleteMobileDraftPhoto,
+  loadMobileDraft,
+  persistMobileDraftPhoto,
+  saveMobileDraft,
+} from '../../../src/features/drafts/mobile-draft-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 import { queueOfflineReport } from '../../../src/features/reports/offline-report-outbox';
 import {
   createReportIdempotencyKey,
@@ -39,6 +47,19 @@ import { successHaptic, tapHaptic } from '../../../src/ui/haptics';
 import { DAKAR_CENTER, toValidCoordinates } from '../../../src/features/map/coordinates';
 import { CARD_SHADOW, COLORS, FONTS } from '../../../src/ui/theme';
 
+interface CitizenReportDraft {
+  photos: PreparedMobilePhoto[];
+  description: string;
+  selectedWasteTypeIds: string[];
+  locationDescription: string;
+  latitude: string;
+  longitude: string;
+  precision: string;
+  idempotency: { fingerprint: string; key: string } | null;
+}
+
+const CITIZEN_REPORT_DRAFT_SCOPE = 'citizen-report:new';
+
 export default function NewCitizenReportScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -56,7 +77,59 @@ export default function NewCitizenReportScreen() {
   const [gettingLocation, setGettingLocation] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
   const idempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  useEffect(() => {
+    if (!profile?.utilisateurId) return;
+    let active = true;
+    setDraftReady(false);
+    void loadMobileDraft<CitizenReportDraft>(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE)
+      .then(async (draft) => {
+        if (!active) return;
+        if (draft) {
+          const availablePhotos = await Promise.all(
+            (draft.photos ?? []).map(async (photo) => {
+              const info = await FileSystem.getInfoAsync(photo.uri).catch(() => ({ exists: false }));
+              return info.exists ? photo : null;
+            }),
+          );
+          if (!active) return;
+          setPhotos(availablePhotos.filter((photo): photo is PreparedMobilePhoto => photo !== null));
+          setDescription(draft.description ?? '');
+          setSelectedWasteTypeIds(draft.selectedWasteTypeIds ?? []);
+          setLocationDescription(draft.locationDescription ?? '');
+          setLatitude(draft.latitude ?? '');
+          setLongitude(draft.longitude ?? '');
+          setPrecision(draft.precision ?? '');
+          idempotencyRef.current = draft.idempotency ?? null;
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setDraftReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile?.utilisateurId]);
+
+  useEffect(() => {
+    if (!profile?.utilisateurId || !draftReady) return;
+    const timer = setTimeout(() => {
+      void saveMobileDraft<CitizenReportDraft>(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE, {
+        photos,
+        description,
+        selectedWasteTypeIds,
+        locationDescription,
+        latitude,
+        longitude,
+        precision,
+        idempotency: idempotencyRef.current,
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [profile?.utilisateurId, draftReady, photos, description, selectedWasteTypeIds, locationDescription, latitude, longitude, precision]);
 
   useEffect(() => {
     let active = true;
@@ -90,7 +163,12 @@ export default function NewCitizenReportScreen() {
     try {
       const selected = await pickMobilePhotos(remaining);
       if (selected.length) {
-        setPhotos((current) => [...current, ...selected].slice(0, 3));
+        const stored = profile?.utilisateurId
+          ? await Promise.all(selected.map((photo, index) =>
+              persistMobileDraftPhoto(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE, photos.length + index, photo),
+            ))
+          : selected;
+        setPhotos((current) => [...current, ...stored].slice(0, 3));
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible de sélectionner les photos.');
@@ -109,7 +187,12 @@ export default function NewCitizenReportScreen() {
     setError(null);
     try {
       const captured = await captureMobilePhoto();
-      if (captured) setPhotos((current) => [...current, captured].slice(0, 3));
+      if (captured) {
+        const stored = profile?.utilisateurId
+          ? await persistMobileDraftPhoto(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE, photos.length, captured)
+          : captured;
+        setPhotos((current) => [...current, stored].slice(0, 3));
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible de prendre la photo.');
     } finally {
@@ -194,8 +277,20 @@ export default function NewCitizenReportScreen() {
         idempotencyRef.current = { fingerprint, key: createReportIdempotencyKey() };
       }
 
-      setBusy(true);
       const idempotencyKey = idempotencyRef.current.key;
+      if (profile?.utilisateurId) {
+        await saveMobileDraft<CitizenReportDraft>(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE, {
+          photos,
+          description,
+          selectedWasteTypeIds,
+          locationDescription,
+          latitude,
+          longitude,
+          precision,
+          idempotency: idempotencyRef.current,
+        });
+      }
+      setBusy(true);
       const primaryPhoto = photos[0];
       if (!primaryPhoto) throw new Error('La photo principale est absente.');
       const controller = new AbortController();
@@ -237,6 +332,7 @@ export default function NewCitizenReportScreen() {
           photos,
         });
         idempotencyRef.current = null;
+        await clearMobileDraft(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE);
         successHaptic();
         router.replace('/(citizen)/home');
         return;
@@ -253,6 +349,9 @@ export default function NewCitizenReportScreen() {
         }
       }
       idempotencyRef.current = null;
+      if (profile?.utilisateurId) {
+        await clearMobileDraft(profile.utilisateurId, CITIZEN_REPORT_DRAFT_SCOPE);
+      }
       successHaptic();
       router.replace({
         pathname: '/(citizen)/reports/[id]',
@@ -341,7 +440,11 @@ export default function NewCitizenReportScreen() {
                     <TouchableOpacity
                       accessibilityRole="button"
                       accessibilityLabel={`Supprimer la photo ${index + 1}`}
-                      onPress={() => setPhotos((current) => current.filter((_, i) => i !== index))}
+                      onPress={() => {
+                        const removed = photos[index];
+                        if (removed) void deleteMobileDraftPhoto(removed.uri);
+                        setPhotos((current) => current.filter((_, i) => i !== index));
+                      }}
                       disabled={busy || mediaBusy}
                       className="h-6 w-6 items-center justify-center rounded-full bg-rose-100"
                     >
@@ -535,7 +638,7 @@ export default function NewCitizenReportScreen() {
 
         <TouchableOpacity
           onPress={() => void handleSubmit()}
-          disabled={busy || mediaBusy}
+          disabled={busy || mediaBusy || !draftReady}
           className="mt-6"
         >
           <LinearGradient
