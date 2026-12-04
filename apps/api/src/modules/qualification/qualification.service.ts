@@ -224,6 +224,7 @@ export class QualificationService {
         latitude: true,
         longitude: true,
         contenus: {
+          where: { etatQualification: { not: 'RETIRE' } },
           select: {
             typeDechet: { select: { codeType: true, libelle: true } },
           },
