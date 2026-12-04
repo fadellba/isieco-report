@@ -32,6 +32,28 @@ interface Supplement {
   etatDemande: string;
   reponse: { dateReponse: string; contenu: string } | null;
 }
+interface NearbyReportPhoto {
+  idPhotoSignalement: string;
+  description: string | null;
+  dateAjout: string;
+}
+interface NearbyReport {
+  idSignalement: string;
+  reference: string;
+  statutSignalement: string;
+  dateConstat: string | null;
+  dateSoumission: string | null;
+  description: string | null;
+  descriptionLocalisation: string | null;
+  precisionLocalisation: string | null;
+  distanceMeters: number;
+  contenus: Array<{ codeType: string; libelle: string }>;
+  photos: NearbyReportPhoto[];
+}
+interface NearbyReportsResponse {
+  radiusMeters: number;
+  items: NearbyReport[];
+}
 interface ReportDetail {
   idSignalement: string;
   statutSignalement: string;
@@ -77,6 +99,12 @@ function statusTone(status: string): 'warning' | 'info' | 'neutral' {
   return 'neutral';
 }
 
+function distanceLabel(distanceMeters: number) {
+  return distanceMeters < 1000
+    ? `${distanceMeters} m`
+    : `${(distanceMeters / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`;
+}
+
 function displayStatus(status: string) {
   return status.replaceAll('_', ' ').toLowerCase();
 }
@@ -105,6 +133,10 @@ export function QualificationDetailPage() {
   const { profile } = useAuth();
   const [report, setReport] = useState<ReportDetail | null>(null);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [nearbyReports, setNearbyReports] = useState<NearbyReport[]>([]);
+  const [nearbyPhotoUrls, setNearbyPhotoUrls] = useState<Record<string, string>>({});
+  const [nearbyLoading, setNearbyLoading] = useState(false);
+  const [nearbyError, setNearbyError] = useState<string | null>(null);
   const [contents, setContents] = useState<ContentForm[]>([]);
   const [wasteTypes, setWasteTypes] = useState<WasteTypeOption[]>([]);
   const [pendingWasteTypeId, setPendingWasteTypeId] = useState('');
@@ -113,6 +145,46 @@ export function QualificationDetailPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const loadNearby = useCallback(async (sourceId: string) => {
+    setNearbyLoading(true);
+    setNearbyError(null);
+    setNearbyPhotoUrls({});
+    try {
+      const response = await api.request<NearbyReportsResponse>(
+        `/qualification/${sourceId}/nearby`,
+      );
+      setNearbyReports(response.items);
+      const entries = await Promise.all(
+        response.items.flatMap((candidate) =>
+          candidate.photos.map(async (photo) => {
+            const key = candidate.idSignalement + ':' + photo.idPhotoSignalement;
+            try {
+              const result = await api.request<{ signedUrl: string }>(
+                `/qualification/${candidate.idSignalement}/photos/${photo.idPhotoSignalement}/url`,
+              );
+              return [key, result.signedUrl] as const;
+            } catch {
+              return [key, ''] as const;
+            }
+          }),
+        ),
+      );
+      setNearbyPhotoUrls(
+        Object.fromEntries(entries.filter(([, url]) => Boolean(url))),
+      );
+    } catch (reason) {
+      setNearbyReports([]);
+      setNearbyPhotoUrls({});
+      setNearbyError(
+        reason instanceof Error
+          ? reason.message
+          : 'Impossible de charger les signalements proches.',
+      );
+    } finally {
+      setNearbyLoading(false);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     if (!idSignalement) {
@@ -158,13 +230,14 @@ export function QualificationDetailPage() {
         }),
       );
       setPhotoUrls(Object.fromEntries(signedUrls.filter(([, url]) => Boolean(url))));
+      void loadNearby(idSignalement);
     } catch (reason) {
       setReport(null);
       setError(reason instanceof Error ? reason.message : 'Impossible de charger le signalement.');
     } finally {
       setLoading(false);
     }
-  }, [idSignalement, profile?.utilisateurId]);
+  }, [idSignalement, profile?.utilisateurId, loadNearby]);
 
   useEffect(() => {
     void load();
@@ -203,6 +276,14 @@ export function QualificationDetailPage() {
       },
     ]);
     setPendingWasteTypeId('');
+  }
+
+  function useNearbyReportAsRejectionReference(candidate: NearbyReport) {
+    setAction('reject');
+    setMotif(
+      `Signalement considéré comme doublon du signalement ${candidate.reference} après comparaison visuelle et contextuelle des photos.`,
+    );
+    setError(null);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -432,11 +513,135 @@ export function QualificationDetailPage() {
             )}
           </section>
 
+          <section className="qualification-panel">
+            <div className="qualification-panel__header">
+              <div>
+                <span className="qualification-panel__eyebrow">03 · COMPARAISON</span>
+                <h2>Signalements à proximité</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => idSignalement && void loadNearby(idSignalement)}
+                disabled={nearbyLoading || !report.latitude || !report.longitude}
+                className="rounded-lg border border-line-subtle px-3 py-2 text-xs font-semibold text-ink-700 transition hover:bg-surface-base disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {nearbyLoading ? 'Actualisation…' : 'Actualiser'}
+              </button>
+            </div>
+            <p className="mb-3 text-xs leading-5 text-slate-500">
+              Autres signalements situés dans un rayon de 500 m. Cette liste sert uniquement à
+              comparer les éléments : aucun doublon n’est détecté ni rejeté automatiquement.
+            </p>
+            {!report.latitude || !report.longitude ? (
+              <div className="qualification-empty-inline">
+                <p>La localisation GPS de ce signalement est absente. La recherche de proximité n’est pas disponible.</p>
+              </div>
+            ) : nearbyLoading && nearbyReports.length === 0 ? (
+              <div className="qualification-empty-inline" role="status">
+                <p>Recherche des signalements géographiquement proches…</p>
+              </div>
+            ) : nearbyError ? (
+              <div className="qualification-empty-inline">
+                <p>{nearbyError}</p>
+              </div>
+            ) : nearbyReports.length === 0 ? (
+              <div className="qualification-empty-inline">
+                <p>Aucun autre signalement avec localisation n’a été trouvé dans un rayon de 500 m.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {nearbyReports.map((candidate) => (
+                  <article
+                    key={candidate.idSignalement}
+                    className="rounded-xl border border-line-subtle bg-white p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="text-xs font-bold text-ink-900">
+                          SIG-{candidate.reference}
+                        </strong>
+                        <StatusBadge
+                          label={displayStatus(candidate.statutSignalement)}
+                          tone={statusTone(candidate.statutSignalement)}
+                        />
+                      </div>
+                      <span className="text-xs font-semibold text-slate-600">
+                        {distanceLabel(candidate.distanceMeters)}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      <span>Constaté le {dateLabel(candidate.dateConstat)}</span>
+                      <span>Soumis le {dateLabel(candidate.dateSoumission)}</span>
+                    </div>
+                    {candidate.description ? (
+                      <p className="mt-2 text-xs leading-5 text-slate-700">{candidate.description}</p>
+                    ) : null}
+                    <p className="mt-2 text-xs text-slate-600">
+                      <strong>Catégories :</strong>{' '}
+                      {candidate.contenus.length
+                        ? candidate.contenus.map((item) => item.libelle).join(', ')
+                        : 'Non renseignées'}
+                    </p>
+                    {candidate.descriptionLocalisation ? (
+                      <p className="mt-1 text-xs text-slate-500">
+                        <strong>Localisation :</strong> {candidate.descriptionLocalisation}
+                      </p>
+                    ) : null}
+                    {candidate.photos.length ? (
+                      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {candidate.photos.map((photo, index) => {
+                          const imageUrl =
+                            nearbyPhotoUrls[candidate.idSignalement + ':' + photo.idPhotoSignalement];
+                          return (
+                            <div
+                              key={photo.idPhotoSignalement}
+                              className="overflow-hidden rounded-lg border border-line-subtle bg-surface-base"
+                            >
+                              {imageUrl ? (
+                                <a href={imageUrl} target="_blank" rel="noreferrer">
+                                  <img
+                                    src={imageUrl}
+                                    alt={photo.description || `Photo ${index + 1} du signalement ${candidate.reference}`}
+                                    className="h-28 w-full object-cover"
+                                  />
+                                </a>
+                              ) : (
+                                <div className="grid h-28 place-items-center px-2 text-center text-[11px] text-slate-500">
+                                  Aperçu indisponible
+                                </div>
+                              )}
+                              <p className="px-2 py-1 text-[10px] text-slate-500">
+                                {photo.description || `Photo ${index + 1}`}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-xs text-slate-500">Aucune photo consultable pour ce signalement.</p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => useNearbyReportAsRejectionReference(candidate)}
+                      className="mt-3 min-h-9 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
+                    >
+                      Préremplir le motif de rejet
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+            <p className="mt-3 text-[11px] leading-5 text-slate-500">
+              Le choix appartient à l’agent. Le signalement comparable n’est ni modifié ni relié au
+              signalement examiné. Le rejet ne sera enregistré qu’après validation du formulaire.
+            </p>
+          </section>
+
           {report.demandesComplement.length ? (
             <section className="qualification-panel">
               <div className="qualification-panel__header">
                 <div>
-                  <span className="qualification-panel__eyebrow">03 · HISTORIQUE</span>
+                  <span className="qualification-panel__eyebrow">04 · HISTORIQUE</span>
                   <h2>Demandes de complément</h2>
                 </div>
                 <span className="qualification-panel__count">
@@ -473,7 +678,7 @@ export function QualificationDetailPage() {
           <section className="qualification-panel qualification-panel--decision">
             <div className="qualification-panel__header">
               <div>
-                <span className="qualification-panel__eyebrow">04 · VOTRE ACTION</span>
+                <span className="qualification-panel__eyebrow">05 · VOTRE ACTION</span>
                 <h2>Décision de qualification</h2>
               </div>
             </div>
