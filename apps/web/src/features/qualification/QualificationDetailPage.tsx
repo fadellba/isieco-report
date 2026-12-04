@@ -134,6 +134,7 @@ export function QualificationDetailPage() {
   const [report, setReport] = useState<ReportDetail | null>(null);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [nearbyReports, setNearbyReports] = useState<NearbyReport[]>([]);
+  const [selectedNearbyId, setSelectedNearbyId] = useState<string | null>(null);
   const [nearbyPhotoUrls, setNearbyPhotoUrls] = useState<Record<string, string>>({});
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [nearbyError, setNearbyError] = useState<string | null>(null);
@@ -149,12 +150,19 @@ export function QualificationDetailPage() {
   const loadNearby = useCallback(async (sourceId: string) => {
     setNearbyLoading(true);
     setNearbyError(null);
+    setNearbyReports([]);
+    setSelectedNearbyId(null);
     setNearbyPhotoUrls({});
     try {
       const response = await api.request<NearbyReportsResponse>(
         `/qualification/${sourceId}/nearby`,
       );
       setNearbyReports(response.items);
+      setSelectedNearbyId((current) =>
+        current && response.items.some((item) => item.idSignalement === current)
+          ? current
+          : response.items[0]?.idSignalement ?? null,
+      );
       const entries = await Promise.all(
         response.items.flatMap((candidate) =>
           candidate.photos.map(async (photo) => {
@@ -395,6 +403,7 @@ export function QualificationDetailPage() {
     ? report.utilisateur.prenom + ' ' + report.utilisateur.nom
     : report.utilisateur.nom;
   const selectedCount = contents.filter((item) => item.selected).length;
+  const selectedNearbyReport = nearbyReports.find((item) => item.idSignalement === selectedNearbyId) ?? null;
   const availableWasteTypes = wasteTypes.filter(
     (type) => !contents.some((item) => item.idTypeDechet === type.idTypeDechet),
   );
@@ -550,6 +559,100 @@ export function QualificationDetailPage() {
               </div>
             ) : (
               <div className="space-y-3">
+              {selectedNearbyReport ? (
+                <div className="mb-4 space-y-3">
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-semibold text-slate-700">
+                      Signalement proche à comparer
+                    </span>
+                    <select
+                      value={selectedNearbyReport.idSignalement}
+                      onChange={(event) => setSelectedNearbyId(event.target.value)}
+                      className="min-h-10 w-full rounded-lg border border-line-subtle bg-white px-3 text-sm text-ink-900"
+                    >
+                      {nearbyReports.map((candidate) => (
+                        <option key={candidate.idSignalement} value={candidate.idSignalement}>
+                          SIG-{candidate.reference} · {distanceLabel(candidate.distanceMeters)} · {displayStatus(candidate.statutSignalement)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="min-w-0 rounded-xl border border-line-subtle bg-white p-3">
+                      <h3 className="mb-2 text-xs font-bold text-ink-900">
+                        Signalement examiné · {idSignalement?.slice(0, 8).toUpperCase()}
+                      </h3>
+                      {report.photos.length ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          {report.photos.map((photo, index) => (
+                            <div key={photo.idPhotoSignalement} className="overflow-hidden rounded-lg border border-line-subtle">
+                              {photoUrls[photo.idPhotoSignalement] ? (
+                                <a href={photoUrls[photo.idPhotoSignalement]} target="_blank" rel="noreferrer">
+                                  <img
+                                    src={photoUrls[photo.idPhotoSignalement]}
+                                    alt={photo.description || `Photo ${index + 1} du signalement examiné`}
+                                    className="h-32 w-full object-cover"
+                                  />
+                                </a>
+                              ) : (
+                                <div className="grid h-32 place-items-center text-[11px] text-slate-500">
+                                  Aperçu indisponible
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500">Aucune photo jointe.</p>
+                      )}
+                    </div>
+                    <div className="min-w-0 rounded-xl border border-line-subtle bg-white p-3">
+                      <h3 className="mb-2 text-xs font-bold text-ink-900">
+                        Signalement proche · {selectedNearbyReport.reference}
+                      </h3>
+                      {selectedNearbyReport.photos.length ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          {selectedNearbyReport.photos.map((photo, index) => {
+                            const imageUrl =
+                              nearbyPhotoUrls[selectedNearbyReport.idSignalement + ':' + photo.idPhotoSignalement];
+                            return (
+                              <div key={photo.idPhotoSignalement} className="overflow-hidden rounded-lg border border-line-subtle">
+                                {imageUrl ? (
+                                  <a href={imageUrl} target="_blank" rel="noreferrer">
+                                    <img
+                                      src={imageUrl}
+                                      alt={photo.description || `Photo ${index + 1} du signalement proche`}
+                                      className="h-32 w-full object-cover"
+                                    />
+                                  </a>
+                                ) : (
+                                  <div className="grid h-32 place-items-center text-[11px] text-slate-500">
+                                    Aperçu indisponible
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500">Aucune photo consultable.</p>
+                      )}
+                      <div className="mt-2 space-y-1 text-[11px] text-slate-600">
+                        <p>{distanceLabel(selectedNearbyReport.distanceMeters)} · {displayStatus(selectedNearbyReport.statutSignalement)}</p>
+                        <p>{selectedNearbyReport.contenus.map((item) => item.libelle).join(', ') || 'Catégories non renseignées'}</p>
+                        <p>{dateLabel(selectedNearbyReport.dateConstat)}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => useNearbyReportAsRejectionReference(selectedNearbyReport)}
+                        className="mt-3 min-h-9 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
+                      >
+                        Préremplir le motif de rejet
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
                 {nearbyReports.map((candidate) => (
                   <article
                     key={candidate.idSignalement}
