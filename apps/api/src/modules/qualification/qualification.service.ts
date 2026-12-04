@@ -17,6 +17,14 @@ import type { RequestSupplementDto } from './dto/request-supplement.dto.js';
 
 type Transaction = Prisma.TransactionClient;
 const DECISIONABLE_STATUSES: readonly ReportStatus[] = ['SOUMIS', 'COMPLEMENT_REPONDU'];
+const COMPARISON_VISIBLE_STATUSES: readonly ReportStatus[] = [
+  'SOUMIS',
+  'EN_ATTENTE_COMPLEMENT',
+  'COMPLEMENT_REPONDU',
+  'QUALIFIE',
+];
+const NEARBY_COMPARISON_RADIUS_METERS = 500;
+const MAX_NEARBY_COMPARISON_REPORTS = 8;
 
 @Injectable()
 export class QualificationService {
@@ -166,11 +174,120 @@ export class QualificationService {
     };
   }
 
+
+  async listNearbyReportsForComparison(idSignalement: string, authUserId: string) {
+    await this.actorId(authUserId);
+    const current = await this.prisma.signalement.findFirst({
+      where: {
+        idSignalement,
+        statutSignalement: { in: [...DECISIONABLE_STATUSES] },
+      },
+      select: { idSignalement: true, latitude: true, longitude: true },
+    });
+    if (!current) throw new NotFoundException('Signalement absent de la file de qualification.');
+
+    if (current.latitude === null || current.longitude === null) {
+      return { radiusMeters: NEARBY_COMPARISON_RADIUS_METERS, items: [] };
+    }
+
+    const latitude = Number(current.latitude);
+    const longitude = Number(current.longitude);
+    const radius = NEARBY_COMPARISON_RADIUS_METERS;
+    const latitudeDelta = radius / 111_320;
+    const longitudeDelta = Math.min(
+      180,
+      radius / (111_320 * Math.max(0.01, Math.cos((latitude * Math.PI) / 180))),
+    );
+    const south = Math.max(-90, latitude - latitudeDelta);
+    const north = Math.min(90, latitude + latitudeDelta);
+    const west = ((longitude - longitudeDelta + 540) % 360) - 180;
+    const east = ((longitude + longitudeDelta + 540) % 360) - 180;
+    const now = new Date();
+
+    const rows = await this.prisma.signalement.findMany({
+      where: {
+        idSignalement: { not: idSignalement },
+        statutSignalement: { in: [...COMPARISON_VISIBLE_STATUSES] },
+        latitude: { gte: south, lte: north },
+        ...(west <= east
+          ? { longitude: { gte: west, lte: east } }
+          : { OR: [{ longitude: { gte: west } }, { longitude: { lte: east } }] }),
+      },
+      select: {
+        idSignalement: true,
+        statutSignalement: true,
+        dateConstat: true,
+        dateSoumission: true,
+        description: true,
+        localisation: true,
+        precisionLocalisation: true,
+        latitude: true,
+        longitude: true,
+        contenus: {
+          select: {
+            typeDechet: { select: { codeType: true, libelle: true } },
+          },
+        },
+        photos: {
+          where: {
+            dateExpiration: { gt: now },
+            OR: [{ mediaPurgeAt: null }, { mediaPurgeAt: { gt: now } }],
+          },
+          orderBy: { dateAjout: 'asc' },
+          take: 3,
+          select: {
+            idPhotoSignalement: true,
+            description: true,
+            dateAjout: true,
+          },
+        },
+      },
+      orderBy: [{ dateSoumission: { sort: 'desc', nulls: 'last' } }, { idSignalement: 'asc' }],
+      take: 250,
+    });
+
+    const radians = (degrees: number) => (degrees * Math.PI) / 180;
+    const candidates = rows
+      .map((row) => {
+        const candidateLatitude = Number(row.latitude);
+        const candidateLongitude = Number(row.longitude);
+        const deltaLatitude = radians(candidateLatitude - latitude);
+        const deltaLongitude = radians(candidateLongitude - longitude);
+        const a =
+          Math.sin(deltaLatitude / 2) ** 2 +
+          Math.cos(radians(latitude)) *
+            Math.cos(radians(candidateLatitude)) *
+            Math.sin(deltaLongitude / 2) ** 2;
+        const boundedA = Math.min(1, Math.max(0, a));
+        const distanceMeters =
+          6_371_000 * 2 * Math.atan2(Math.sqrt(boundedA), Math.sqrt(1 - boundedA));
+        return { row, distanceMeters };
+      })
+      .filter(({ distanceMeters }) => distanceMeters <= radius)
+      .sort((left, right) => left.distanceMeters - right.distanceMeters)
+      .slice(0, MAX_NEARBY_COMPARISON_REPORTS)
+      .map(({ row, distanceMeters }) => ({
+        idSignalement: row.idSignalement,
+        reference: row.idSignalement.slice(0, 8).toUpperCase(),
+        statutSignalement: row.statutSignalement,
+        dateConstat: row.dateConstat,
+        dateSoumission: row.dateSoumission,
+        description: row.description,
+        descriptionLocalisation: row.localisation,
+        precisionLocalisation: row.precisionLocalisation?.toString() ?? null,
+        distanceMeters: Math.round(distanceMeters),
+        contenus: row.contenus.map((item) => item.typeDechet),
+        photos: row.photos,
+      }));
+
+    return { radiusMeters: radius, items: candidates };
+  }
+
   async createPhotoUrl(idSignalement: string, idPhotoSignalement: string) {
     const report = await this.prisma.signalement.findFirst({
       where: {
         idSignalement,
-        statutSignalement: { in: [...DECISIONABLE_STATUSES] },
+        statutSignalement: { in: [...COMPARISON_VISIBLE_STATUSES] },
         photos: { some: { idPhotoSignalement } },
       },
       select: {
