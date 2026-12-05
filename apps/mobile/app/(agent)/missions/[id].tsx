@@ -62,7 +62,8 @@ interface AgentMissionDraft {
   report: string;
   exceptionReason: string;
   proof: PreparedMobilePhoto | null;
-  proofContext: 'AVANT_INTERVENTION' | 'APRES_INTERVENTION';
+  /** Legacy field used only to identify old unsent drafts. */
+  proofContext?: 'AVANT_INTERVENTION' | 'APRES_INTERVENTION';
   proofDescription: string;
 }
 
@@ -193,7 +194,6 @@ export default function AgentMissionDetailScreen() {
   const [report, setReport] = useState('');
   const [exceptionReason, setExceptionReason] = useState('');
   const [proof, setProof] = useState<PreparedMobilePhoto | null>(null);
-  const [proofContext, setProofContext] = useState<'AVANT_INTERVENTION' | 'APRES_INTERVENTION'>('AVANT_INTERVENTION');
   const [proofDescription, setProofDescription] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -204,7 +204,6 @@ export default function AgentMissionDetailScreen() {
   const author = Boolean(
     intervention && profile && intervention.renseignePar === profile.utilisateurId,
   );
-  const hasBeforeProof = intervention?.photos.some((photo) => photo.contextePhoto === 'AVANT_INTERVENTION') ?? false;
   const hasAfterProof = intervention?.photos.some((photo) => photo.contextePhoto === 'APRES_INTERVENTION') ?? false;
   const isTeamLeader = teams.some(
     (team) => team.idEquipe === teamId && team.fonction.trim().toUpperCase() === 'CHEF_EQUIPE',
@@ -258,11 +257,16 @@ export default function AgentMissionDetailScreen() {
           setResult(savedDraft.result ?? 'TERMINEE');
           setReport(savedDraft.report ?? '');
           setExceptionReason(savedDraft.exceptionReason ?? '');
-          setProofContext(savedDraft.proofContext ?? 'AVANT_INTERVENTION');
           setProofDescription(savedDraft.proofDescription ?? '');
           if (savedDraft.proof?.uri) {
-            const proofInfo = await FileSystem.getInfoAsync(savedDraft.proof.uri).catch(() => ({ exists: false }));
-            setProof(proofInfo.exists ? savedDraft.proof : null);
+            if (savedDraft.proofContext === 'AVANT_INTERVENTION') {
+              // Do not silently relabel an old unsent "before" photo as an after photo.
+              await deleteMobileDraftPhoto(savedDraft.proof.uri);
+              setProof(null);
+            } else {
+              const proofInfo = await FileSystem.getInfoAsync(savedDraft.proof.uri).catch(() => ({ exists: false }));
+              setProof(proofInfo.exists ? savedDraft.proof : null);
+            }
           } else {
             setProof(null);
           }
@@ -347,13 +351,12 @@ export default function AgentMissionDetailScreen() {
           report,
           exceptionReason,
           proof,
-          proofContext,
           proofDescription,
         },
       );
     }, 300);
     return () => clearTimeout(timer);
-  }, [profile?.utilisateurId, assignment, draftReady, intervention?.statutIntervention, author, isTeamLeader, id, refusalReason, result, report, exceptionReason, proof, proofContext, proofDescription]);
+  }, [profile?.utilisateurId, assignment, draftReady, intervention?.statutIntervention, author, isTeamLeader, id, refusalReason, result, report, exceptionReason, proof, proofDescription]);
 
   async function respond(decision: 'ACCEPTEE' | 'REFUSEE') {
     if (!assignment) return;
@@ -449,7 +452,6 @@ export default function AgentMissionDetailScreen() {
             report,
             exceptionReason,
             proof: stored,
-            proofContext,
             proofDescription,
           });
         }
@@ -466,7 +468,6 @@ export default function AgentMissionDetailScreen() {
       setError('Sélectionnez une photo.');
       return;
     }
-    const context = proofContext;
     setPhotoBusy(true);
     setError(null);
     setNotice(null);
@@ -474,19 +475,14 @@ export default function AgentMissionDetailScreen() {
       await uploadInterventionPhoto(
         intervention.idIntervention,
         proof,
-        context,
+        'APRES_INTERVENTION',
         proofDescription.trim() || undefined,
       );
       successHaptic();
       await deleteMobileDraftPhoto(proof.uri);
       setProof(null);
-      setProofContext(context === 'AVANT_INTERVENTION' ? 'APRES_INTERVENTION' : 'AVANT_INTERVENTION');
       setProofDescription('');
-      setNotice(
-        context === 'AVANT_INTERVENTION'
-          ? 'Photo avant intervention enregistrée.'
-          : 'Photo après intervention enregistrée.',
-      );
+      setNotice('Photo après intervention enregistrée.');
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Échec de l’envoi de la preuve.');
@@ -501,12 +497,8 @@ export default function AgentMissionDetailScreen() {
       setError('Le compte rendu doit contenir au moins 20 caractères.');
       return;
     }
-    if (!hasBeforeProof || (result !== 'IMPOSSIBLE' && !hasAfterProof)) {
-      setError(
-        result === 'IMPOSSIBLE'
-          ? 'Ajoutez au moins une photo avant intervention ou du constat initial.'
-          : 'Ajoutez une photo avant et une photo après intervention avant de transmettre le compte rendu.',
-      );
+    if (result !== 'IMPOSSIBLE' && !hasAfterProof) {
+      setError('Ajoutez au moins une photo après intervention avant de transmettre le compte rendu.');
       return;
     }
     if (result !== 'TERMINEE' && exceptionReason.trim().length < 5) {
@@ -929,28 +921,15 @@ export default function AgentMissionDetailScreen() {
               <>
                 <View className="mt-4 rounded-2xl border border-dashed border-eco-400/50 bg-brand-mist/40 p-4">
                   <Text className="text-xs font-extrabold text-ink-900">
-                    Preuves photo terrain obligatoires
+                    Photos après intervention
                   </Text>
                   <Text className="mt-1 text-[11px] leading-5 text-ink-600">
-                    Pour un résultat terminé ou partiel, transmettez une photo avant et une photo après. Pour une intervention impossible, le constat initial suffit.
+                    Les photos transmises par le citoyen documentent l’état initial. Ajoutez ici uniquement les photos prises après votre intervention. Une photo après est obligatoire pour un résultat terminé ou partiel ; pour une intervention impossible, renseignez le motif d’exception.
                   </Text>
-                  <View className="mt-3 flex-row gap-2">
-                    <TouchableOpacity
-                      onPress={() => setProofContext('AVANT_INTERVENTION')}
-                      className={`flex-1 rounded-xl py-2.5 ${proofContext === 'AVANT_INTERVENTION' ? 'bg-brand-pine' : 'border border-line-strong bg-white'}`}
-                    >
-                      <Text className={`text-center text-xs font-bold ${proofContext === 'AVANT_INTERVENTION' ? 'text-white' : 'text-ink-800'}`}>Avant</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => setProofContext('APRES_INTERVENTION')}
-                      className={`flex-1 rounded-xl py-2.5 ${proofContext === 'APRES_INTERVENTION' ? 'bg-brand-pine' : 'border border-line-strong bg-white'}`}
-                    >
-                      <Text className={`text-center text-xs font-bold ${proofContext === 'APRES_INTERVENTION' ? 'text-white' : 'text-ink-800'}`}>Après</Text>
-                    </TouchableOpacity>
-                  </View>
                   <View className="mt-2 flex-row flex-wrap gap-3">
-                    <Text className="text-[11px] font-semibold text-ink-600">Avant : {hasBeforeProof ? 'enregistrée' : 'manquante'}</Text>
-                    <Text className="text-[11px] font-semibold text-ink-600">Après : {hasAfterProof ? 'enregistrée' : 'manquante'}</Text>
+                    <Text className="text-[11px] font-semibold text-ink-600">
+                      {hasAfterProof ? 'Au moins une photo après est enregistrée.' : 'Aucune photo après intervention transmise.'}
+                    </Text>
                   </View>
                   <View className="mt-2.5 flex-row gap-2">
                     <TouchableOpacity
@@ -979,7 +958,7 @@ export default function AgentMissionDetailScreen() {
                         style={{ width: '100%', height: 160, borderRadius: 12 }}
                       />
                       <Text className="mt-2 text-xs font-bold text-ink-700">
-                        {proofContext === 'AVANT_INTERVENTION' ? 'Photo avant intervention' : 'Photo après intervention'}
+                        Photo après intervention
                       </Text>
                       <TouchableOpacity
                         onPress={() => void uploadProof()}

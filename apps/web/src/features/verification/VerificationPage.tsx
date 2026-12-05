@@ -536,7 +536,10 @@ export function VerificationPage() {
                   (count, report) => count + report.photos.length,
                   0,
                 );
-                return citizenCount + ' citoyenne(s) · ' + queueItem.intervention.photos.length + ' terrain';
+                const afterCount = queueItem.intervention.photos.filter(
+                  (photo) => photo.contextePhoto === 'APRES_INTERVENTION',
+                ).length;
+                return citizenCount + ' photo(s) citoyenne(s) · ' + afterCount + ' photo(s) après intervention';
               },
             },
             {
@@ -547,15 +550,11 @@ export function VerificationPage() {
                 const item = details[id] ?? queueItem;
                 const isOpen = expandedId === id;
                 const ownIntervention = item.intervention.renseignePar === profile?.utilisateurId;
-                const hasBeforePhoto = item.intervention.photos.some(
-                  (photo) => photo.contextePhoto === 'AVANT_INTERVENTION',
-                );
                 const hasAfterPhoto = item.intervention.photos.some(
                   (photo) => photo.contextePhoto === 'APRES_INTERVENTION',
                 );
                 const canValidate =
                   item.intervention.resultatIntervention === 'TERMINEE' &&
-                  hasBeforePhoto &&
                   hasAfterPhoto &&
                   !ownIntervention;
                 return (
@@ -628,8 +627,9 @@ export function VerificationPage() {
                       </p>
                     </div>
 
-                    <div>
-                      <h4 className="text-xs font-bold text-ink-700">Photos du signalement citoyen</h4>
+                    <div className="grid gap-4 lg:grid-cols-2">
+                    <section className="min-w-0 rounded-lg border border-line-strong bg-white p-3">
+                      <h4 className="text-xs font-bold text-ink-700">Photos du signalement citoyen · état initial</h4>
                       {item.affectation.contenuDossier.signalements.every((report) => report.photos.length === 0) ? (
                         <p className="mt-2 text-xs text-ink-500">Aucune photo citoyenne rattachée à ce dossier.</p>
                       ) : (
@@ -677,10 +677,11 @@ export function VerificationPage() {
                           )}
                         </div>
                       )}
-                    </div>
+                    </section>
 
-                    <div>
-                      <h4 className="text-xs font-bold text-ink-700">Preuves photo de l’intervention</h4>
+                    <section className="min-w-0 rounded-lg border border-line-strong bg-white p-3">
+                      <h4 className="text-xs font-bold text-ink-700">Photos transmises par l’agent terrain</h4>
+                      <p className="mt-1 text-xs text-ink-500">Les photos du citoyen documentent l’état initial. L’agent terrain ne transmet que les photos prises après intervention.</p>
                       {ownIntervention ? (
                         <p className="mt-2 text-xs text-amber-800">
                           Les preuves d’une intervention ne sont pas consultables par son propre
@@ -714,7 +715,7 @@ export function VerificationPage() {
                                   </div>
                                 )}
                                 <p className="mt-2 text-xs font-bold text-ink-800">
-                                  {photo.contextePhoto === 'AVANT_INTERVENTION' ? 'Avant intervention' : 'Après intervention'}
+                                  {photo.contextePhoto === 'AVANT_INTERVENTION' ? 'Ancienne photo terrain avant intervention (historique)' : 'Après intervention'}
                                 </p>
                                 <p className="mt-1 text-xs font-semibold text-ink-700">
                                   {photo.description || 'Sans description'}
@@ -739,6 +740,7 @@ export function VerificationPage() {
                           })}
                         </div>
                       ) : null}
+                    </section>
                     </div>
 
                     {ownIntervention ? (
@@ -780,8 +782,8 @@ export function VerificationPage() {
                             <p className="mt-2 text-xs text-amber-800">
                               {item.intervention.resultatIntervention !== 'TERMINEE'
                                 ? 'Une décision conforme n’est autorisée que pour un résultat terrain « TERMINEE ».'
-                                : !hasBeforePhoto || !hasAfterPhoto
-                                  ? 'Validation bloquée : les photos avant et après intervention manquent. Demandez une reprise pour compléter les preuves.'
+                                : !hasAfterPhoto
+                                  ? 'Validation bloquée : aucune photo après intervention n’est jointe. Demandez une reprise pour compléter les preuves.'
                                   : 'Les conditions de validation ne sont pas réunies.'}
                             </p>
                           )}

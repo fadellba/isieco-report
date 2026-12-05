@@ -276,18 +276,13 @@ export function InterventionsPage() {
       setError('Formats acceptés : JPEG, PNG ou WebP.');
       return;
     }
-    const context = String(data.get('contextePhoto') ?? '').trim();
     const description = String(data.get('description') ?? '').trim();
-    if (context.length < 3 || context.length > 100) {
-      setError('Le contexte doit contenir entre 3 et 100 caractères.');
-      return;
-    }
     setBusyKey('photo-' + intervention.idIntervention);
     setError(null);
     setNotice(null);
     const body = new FormData();
     body.append('file', selectedFile);
-    body.append('contextePhoto', context);
+    body.append('contextePhoto', 'APRES_INTERVENTION');
     if (description) body.append('description', description);
     try {
       await api.request('/interventions/' + intervention.idIntervention + '/photos', {
@@ -315,12 +310,8 @@ export function InterventionsPage() {
       return;
     }
     const photoContexts = new Set(intervention.photos.map((photo) => photo.contextePhoto));
-    if (!photoContexts.has('AVANT_INTERVENTION') || (resultatIntervention !== 'IMPOSSIBLE' && !photoContexts.has('APRES_INTERVENTION'))) {
-      setError(
-        resultatIntervention === 'IMPOSSIBLE'
-          ? 'Ajoutez une photo avant intervention ou du constat initial.'
-          : 'Ajoutez une photo avant et une photo après intervention avant de transmettre le compte rendu.',
-      );
+    if (resultatIntervention !== 'IMPOSSIBLE' && !photoContexts.has('APRES_INTERVENTION')) {
+      setError('Ajoutez au moins une photo après intervention avant de transmettre le compte rendu.');
       return;
     }
     if (resultatIntervention !== 'TERMINEE' && motifException.length < 5) {
@@ -722,7 +713,7 @@ export function InterventionsPage() {
                                 Ajouter une preuve photo
                               </h5>
                               <p className="text-[11px] text-ink-500">
-                                Avant : {latest.photos.some((photo) => photo.contextePhoto === 'AVANT_INTERVENTION') ? 'enregistrée' : 'manquante'} · Après : {latest.photos.some((photo) => photo.contextePhoto === 'APRES_INTERVENTION') ? 'enregistrée' : 'manquante'}
+                                Photos après intervention : {latest.photos.filter((photo) => photo.contextePhoto === 'APRES_INTERVENTION').length} enregistrée(s).
                               </p>
                               <label className={labelClass}>
                                 Photo (JPEG, PNG ou WebP, 10 MiB maximum)
@@ -734,13 +725,9 @@ export function InterventionsPage() {
                                   className={inputClass}
                                 />
                               </label>
-                              <label className={labelClass}>
-                                Contexte de la photo
-                                <select name="contextePhoto" required className={inputClass}>
-                                  <option value="AVANT_INTERVENTION">Avant intervention</option>
-                                  <option value="APRES_INTERVENTION">Après intervention</option>
-                                </select>
-                              </label>
+                              <p className="text-[11px] text-ink-500">
+                                Les photos transmises ici sont automatiquement classées « après intervention ». Les photos initiales proviennent du signalement citoyen.
+                              </p>
                               <label className={labelClass}>
                                 Description (facultative)
                                 <input name="description" maxLength={500} className={inputClass} />

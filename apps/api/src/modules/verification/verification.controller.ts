@@ -116,7 +116,7 @@ export class VerificationController {
   @ApiParam({ name: 'idAffectation', format: 'uuid' })
   @ApiOkResponse({ type: VerificationDecisionResultDto })
   @ApiBadRequestResponse({ description: 'Décision ou motif de reprise invalide.' })
-  @ApiConflictResponse({ description: 'Compte rendu déjà vérifié, contenu inéligible, résultat terrain non terminé ou preuves avant/après manquantes.' })
+  @ApiConflictResponse({ description: 'Compte rendu déjà vérifié, contenu inéligible, résultat terrain non terminé ou photo après intervention manquante.' })
   @ApiForbiddenResponse({ description: 'Rôle VERIFICATEUR_CLOTURE requis ; auto-vérification interdite.' })
   decide(
     @Param('idAffectation', ParseUUIDPipe) idAffectation: string,

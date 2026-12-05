@@ -10,6 +10,7 @@ Exécution des missions de terrain, preuves et soumission de compte rendu par le
 - Les photos ne peuvent être ajoutées que tant que l'intervention est ouverte, avant la soumission du compte rendu.
 - Une seule intervention ouverte est permise par affectation. Les écritures utilisent une transaction sérialisable.
 - Le compte rendu est obligatoire. Un résultat `PARTIELLE` ou `IMPOSSIBLE` exige un motif d'exception.
+- L'agent terrain ne peut déposer que des photos `APRES_INTERVENTION`. Les photos `AVANT` proviennent du signalement citoyen et ne doivent pas être redemandées à l'agent.
 - Après soumission, un nouveau démarrage est bloqué jusqu'à ce qu'une vérification enregistre explicitement l'état `REPRISE`.
 - Le compte rendu, les dates et l'événement métier sont enregistrés atomiquement.
 
@@ -27,7 +28,7 @@ Toutes les routes sont préfixées par `/api/v1`, authentifiées par Supabase Au
 
 ## Preuves privées
 
-Le champ multipart `file` accepte JPEG, PNG ou WebP vérifiés par signature binaire, jusqu'à 10 MiB. `contextePhoto` est obligatoire (3 à 100 caractères) ; la description est facultative (500 caractères maximum). L'API vérifie l'auteur initial, l'appartenance active, l'état ouvert de l'intervention, l'affectation acceptée et le contenu actif. La route `GET /interventions/my-teams` sert uniquement à afficher les équipes de l'agent ; chaque opération métier refait son propre contrôle d'accès.
+Le champ multipart `file` accepte JPEG, PNG ou WebP vérifiés par signature binaire, jusqu'à 10 MiB. `contextePhoto` est imposé à `APRES_INTERVENTION` ; la description est facultative (500 caractères maximum). L'API vérifie l'auteur initial, l'appartenance active, l'état ouvert de l'intervention, l'affectation acceptée et le contenu actif. La route `GET /interventions/my-teams` sert uniquement à afficher les équipes de l'agent ; chaque opération métier refait son propre contrôle d'accès.
 
 L'objet est stocké dans le bucket privé ; le chemin ne sort pas de l'API. Les métadonnées et l'événement `PHOTO_INTERVENTION_AJOUTEE` sont écrits atomiquement. La configuration Storage est décrite dans [docs/storage/README.md](../../../../docs/storage/README.md).
 
