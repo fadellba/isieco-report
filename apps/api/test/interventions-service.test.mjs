@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import test from 'node:test';
 import { InterventionsService } from '../dist/modules/interventions/interventions.service.js';
 
@@ -102,10 +102,7 @@ test('submits the intervention report and records a business audit event', async
     },
     appartenanceEquipe: membership,
     photoIntervention: {
-      findMany: async () => [
-        { contextePhoto: 'AVANT_INTERVENTION' },
-        { contextePhoto: 'APRES_INTERVENTION' },
-      ],
+      findMany: async () => [{ contextePhoto: 'APRES_INTERVENTION' }],
     },
   };
   const prisma = actorPrisma();
@@ -127,7 +124,7 @@ test('submits the intervention report and records a business audit event', async
   assert.equal(calls.audit, 1);
 });
 
-test('requires before/after photos before submitting a completed intervention', async () => {
+test('requires an after-intervention photo before submitting a completed intervention', async () => {
   const tx = {
     intervention: { findUnique: async () => currentIntervention() },
     appartenanceEquipe: { findFirst: async () => ({ idEquipe: teamId }) },
@@ -147,7 +144,7 @@ test('requires before/after photos before submitting a completed intervention', 
   );
 });
 
-test('allows an impossible intervention with a documented before photo and exception reason', async () => {
+test('allows an impossible intervention with an exception reason and no after photo', async () => {
   let updateData = null;
   const tx = {
     $executeRaw: async () => 1,
@@ -157,7 +154,7 @@ test('allows an impossible intervention with a documented before photo and excep
       findUniqueOrThrow: async () => responseRow(),
     },
     appartenanceEquipe: { findFirst: async () => ({ idEquipe: teamId }) },
-    photoIntervention: { findMany: async () => [{ contextePhoto: 'AVANT_INTERVENTION' }] },
+    photoIntervention: { findMany: async () => [] },
   };
   const prisma = actorPrisma();
   prisma.$transaction = async (operation) => operation(tx);
@@ -169,6 +166,15 @@ test('allows an impossible intervention with a documented before photo and excep
     motifException: 'Accès à la zone bloqué.',
   }, authId);
   assert.equal(updateData.resultatIntervention, 'IMPOSSIBLE');
+});
+
+test('rejects before-intervention photo uploads from field agents', async () => {
+  const prisma = actorPrisma();
+  const service = new InterventionsService(prisma, {});
+  await assert.rejects(
+    service.addPhoto(interventionId, { contextePhoto: 'AVANT_INTERVENTION' }, null, authId),
+    BadRequestException,
+  );
 });
 
 test('creates a temporary photo URL only for an active member of the intervention team', async () => {
