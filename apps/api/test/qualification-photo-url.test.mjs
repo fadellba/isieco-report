@@ -31,14 +31,19 @@ function harness(photo) {
   return { service: new QualificationService(prisma, storage), calls };
 }
 
-test('signs a photo only while the signalement is decisionable', async () => {
+test('signs photos for signalements visible to qualification comparison', async () => {
   const { service, calls } = harness(undefined);
   const result = await service.createPhotoUrl(reportId, photoId);
 
   assert.equal(result.expiresInSeconds, 60);
   assert.equal(calls.signed[0], 'private/report/photo.jpg');
   assert.equal(calls.queries[0].where.idSignalement, reportId);
-  assert.deepEqual(calls.queries[0].where.statutSignalement.in, ['SOUMIS', 'COMPLEMENT_REPONDU']);
+  assert.deepEqual(calls.queries[0].where.statutSignalement.in, [
+    'SOUMIS',
+    'EN_ATTENTE_COMPLEMENT',
+    'COMPLEMENT_REPONDU',
+    'QUALIFIE',
+  ]);
   assert.deepEqual(calls.queries[0].where.photos.some, { idPhotoSignalement: photoId });
 });
 

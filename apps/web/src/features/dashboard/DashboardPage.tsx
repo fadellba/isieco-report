@@ -1,18 +1,31 @@
 import { useAuth } from '../../app/auth-context';
 import { OperationalCommandCenter } from './OperationalCommandCenter';
-import { RoleDashboard } from './RoleDashboard';
+
+const COMMAND_CENTER_ROLES = [
+  'AGENT_QUALIFICATION',
+  'RESPONSABLE_TRAITEMENT',
+  'RESPONSABLE_AFFECTATION',
+  'VERIFICATEUR_CLOTURE',
+  'GESTIONNAIRE_REFERENTIEL',
+  'ADMINISTRATEUR_COMPTES',
+];
 
 export function DashboardPage() {
   const { profile } = useAuth();
-  const roles = new Set(profile?.roles.map((role) => role.code) ?? []);
+  const canViewCommandCenter = (profile?.roles ?? []).some((role) =>
+    COMMAND_CENTER_ROLES.includes(role.code),
+  );
 
-  // ADMINISTRATEUR_COMPTES is the existing global-administration capability.
-  // A profile may also carry operational roles; the global home remains the
-  // consolidated view while its other role-specific workspaces stay available
-  // through the navigation.
-  if (roles.has('ADMINISTRATEUR_COMPTES')) {
-    return <OperationalCommandCenter />;
+  if (!canViewCommandCenter) {
+    return (
+      <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <h1 className="text-base font-bold text-slate-900">Espace de travail</h1>
+        <p className="mt-1 text-xs text-slate-500">
+          Aucun tableau de bord opérationnel n’est associé aux habilitations actives de ce compte.
+        </p>
+      </section>
+    );
   }
 
-  return <RoleDashboard />;
+  return <OperationalCommandCenter />;
 }

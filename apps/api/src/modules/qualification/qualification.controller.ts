@@ -66,6 +66,21 @@ export class QualificationController {
     return this.qualification.listQueue(query);
   }
 
+  @Get(':idSignalement/nearby')
+  @ApiOperation({
+    summary: 'Liste les signalements géographiquement proches pour comparaison visuelle',
+    description: 'Recherche dans un rayon de 500 mètres jusqu’à huit signalements soumis, en attente de complément, ayant reçu un complément ou qualifiés. Cette liste est une aide à la comparaison humaine et ne déclenche aucune détection ni décision automatique.',
+  })
+  @ApiParam({ name: 'idSignalement', format: 'uuid' })
+  @ApiOkResponse({ description: 'Signalements proches, catégories et métadonnées des photos consultables par un agent de qualification.' })
+  @ApiNotFoundResponse({ description: 'Signalement absent de la file de qualification.' })
+  listNearbyForComparison(
+    @Param('idSignalement', ParseUUIDPipe) idSignalement: string,
+    @CurrentAuthUser() user: User,
+  ) {
+    return this.qualification.listNearbyReportsForComparison(idSignalement, user.id);
+  }
+
   @Get(':idSignalement/photos/:idPhotoSignalement/url')
   @ApiOperation({
     summary: 'Obtient une URL temporaire vers une photo d’un signalement en attente de qualification',
