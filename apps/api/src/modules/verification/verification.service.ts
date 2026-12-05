@@ -298,10 +298,9 @@ export class VerificationService {
           throw new ConflictException('Seul un résultat terrain TERMINEE peut être validé conforme. Un résultat partiel ou impossible doit faire l’objet d’une reprise.');
         }
         if (result === 'CONFORME') {
-          const hasBeforePhoto = intervention.photos.some((photo) => photo.contextePhoto === 'AVANT_INTERVENTION');
           const hasAfterPhoto = intervention.photos.some((photo) => photo.contextePhoto === 'APRES_INTERVENTION');
-          if (!hasBeforePhoto || !hasAfterPhoto) {
-            throw new ConflictException('Validation impossible : les preuves photo avant et après intervention sont obligatoires. Demandez une reprise pour compléter les preuves.');
+          if (!hasAfterPhoto) {
+            throw new ConflictException('Validation impossible : aucune photo après intervention n’est jointe. Demandez une reprise pour compléter les preuves.');
           }
         }
 
