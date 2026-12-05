@@ -17,10 +17,7 @@ function submittedIntervention(overrides = {}) {
     idAffectation: assignmentId,
     renseignePar: authorId,
     resultatIntervention: 'TERMINEE',
-    photos: [
-      { contextePhoto: 'AVANT_INTERVENTION' },
-      { contextePhoto: 'APRES_INTERVENTION' },
-    ],
+    photos: [{ contextePhoto: 'APRES_INTERVENTION' }],
     affectation: {
       idAffectation: assignmentId,
       dateFinAffectation: null,
@@ -80,7 +77,7 @@ test('creates Verification against the exact Intervention and closes completed w
   assert.equal(calls.audit, 2);
 });
 
-test('refuses conform verification when before/after evidence is missing', async () => {
+test('refuses conform verification when after-intervention evidence is missing', async () => {
   const tx = {
     intervention: { findFirst: async () => submittedIntervention({ photos: [{ contextePhoto: 'AVANT_INTERVENTION' }] }) },
     verification: { create: async () => { throw new Error('must not verify without after evidence'); } },
