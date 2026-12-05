@@ -146,7 +146,7 @@ test('uploads intervention proof only for its active author', async () => {
   };
   prisma.$transaction = async (operation) => operation(interventionTx);
   const service = new InterventionsService(prisma, storage.storage);
-  const result = await service.addPhoto(interventionId, { contextePhoto: 'Après collecte' }, jpeg, authId);
+  const result = await service.addPhoto(interventionId, { contextePhoto: 'APRES_INTERVENTION' }, jpeg, authId);
 
   assert.equal(result.idPhotoIntervention, photoId);
   assert.equal('idPhoto' in result, false);
@@ -170,7 +170,7 @@ test('refuses to upload intervention proof after the field report has been submi
   const service = new InterventionsService(prisma, storage.storage);
 
   await assert.rejects(
-    service.addPhoto(interventionId, { contextePhoto: 'Après collecte' }, jpeg, authId),
+    service.addPhoto(interventionId, { contextePhoto: 'APRES_INTERVENTION' }, jpeg, authId),
     ConflictException,
   );
   assert.equal(storage.calls.uploads.length, 0);
