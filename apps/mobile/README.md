@@ -38,10 +38,10 @@ La PR #24 a intégré `/(agent)/missions` :
 
 - découverte des équipes actives auxquelles appartient le compte connecté via `GET /api/v1/interventions/my-teams` ;
 - consultation des affectations et interventions de l'équipe sélectionnée dans une file filtrable par prochaine action ;
-- ouverture d'une fiche dédiée `/(agent)/missions/[id]` pour examiner le contexte, accepter/refuser, démarrer l'intervention, transmettre les photos classées avant/après et soumettre le compte rendu ;
+- ouverture d'une fiche dédiée `/(agent)/missions/[id]` pour examiner le contexte, accepter/refuser, démarrer l'intervention, transmettre uniquement les photos prises après intervention et soumettre le compte rendu ;
 - acceptation ou refus motivé d'une affectation ;
 - démarrage d'une intervention acceptée ;
-- saisie du compte rendu et du résultat terrain ; les résultats terminés/partiels exigent une photo avant et une photo après, tandis qu'un résultat impossible exige une photo du constat initial et un motif ;
+- saisie du compte rendu et du résultat terrain ; les résultats terminés/partiels exigent au moins une photo après intervention. Les photos citoyennes documentent l'état initial ; un résultat impossible exige un motif d'exception, sans photo avant terrain ;
 - motif obligatoire si le résultat est `PARTIELLE` ou `IMPOSSIBLE` ;
 - démarrage d'une reprise uniquement après une décision de vérification `REPRISE`.
 
@@ -55,7 +55,7 @@ Le parcours est intégré dans `main`. Les endpoints réutilisés revérifient c
 
 La PR #26 a intégré :
 
-- sélection de photos depuis la galerie et capture caméra pour les signalements citoyens et les interventions Agent terrain, avec catégories explicites `AVANT_INTERVENTION` et `APRES_INTERVENTION` ;
+- sélection de photos depuis la galerie et capture caméra pour les signalements citoyens, puis capture des seules photos `APRES_INTERVENTION` par l'agent terrain ;
 - conversion en JPEG, limitation du bord long à 1600 px et envoi multipart vers les endpoints API privés déjà existants ;
 - aperçu des photos du signalement avec URL signée de courte durée, obtenue uniquement à la demande ;
 - limite de trois photos par signalement dans l'interface citoyenne, appliquée aussi côté API sous verrou SQL du signalement pour résister aux dépôts concurrents ;
