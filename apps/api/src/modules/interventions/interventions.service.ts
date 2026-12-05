@@ -322,11 +322,7 @@ export class InterventionsService {
         where: { idIntervention },
         select: { contextePhoto: true },
       });
-      const hasBeforePhoto = photoContexts.some((photo) => photo.contextePhoto === 'AVANT_INTERVENTION');
       const hasAfterPhoto = photoContexts.some((photo) => photo.contextePhoto === 'APRES_INTERVENTION');
-      if (!hasBeforePhoto) {
-        throw new ConflictException('Une photo avant intervention est obligatoire avant de transmettre le compte rendu.');
-      }
       if (result !== 'IMPOSSIBLE' && !hasAfterPhoto) {
         throw new ConflictException('Une photo après intervention est obligatoire avant de transmettre le compte rendu.');
       }
@@ -367,12 +363,12 @@ export class InterventionsService {
     authUserId: string,
   ) {
     const actorId = await this.actorId(authUserId);
-    const file = validateImageFile(incomingFile);
     const context = dto.contextePhoto.trim();
-    const description = dto.description?.trim() || null;
-    if (context.length < 3 || context.length > 100) {
-      throw new BadRequestException('Le contexte de la photo doit contenir entre 3 et 100 caractères.');
+    if (context !== 'APRES_INTERVENTION') {
+      throw new BadRequestException('L’agent terrain ne peut transmettre que des photos après intervention.');
     }
+    const file = validateImageFile(incomingFile);
+    const description = dto.description?.trim() || null;
 
     const current = await this.prisma.intervention.findUnique({
       where: { idIntervention },
